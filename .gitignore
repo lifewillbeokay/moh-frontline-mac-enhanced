@@ -1,0 +1,19 @@
+# Allow only the public host, build instructions, checks and docs.
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/AGENTS.md
+!/scripts/
+!/scripts/*.sh
+!/scripts/*.py
+!/apple/
+!/apple/*.swift
+!/apple/*.cmake
+!/apple/*.plist
+!/docs/
+!/docs/*.md
+!/tests/
+!/tests/*.py
+!/tests/*.swift
+!/apple/*.hpp
