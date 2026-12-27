@@ -1,4 +1,4 @@
-# Verifying the first build
+# Verifying Frontline Enhanced
 
 ## Source tests
 
@@ -9,8 +9,10 @@ python3 -m unittest discover -s tests -v
 python3 scripts/check_tree.py
 ```
 
-The tests use synthetic data. They compile the Swift picture and FPS logic
-and C++ mouse multipliers. They also check rejected disc versions, corrupted
+The standalone tests use synthetic data. They compile the Swift picture and
+FPS logic, C++ mouse multipliers and viewport calculations. One extra test
+uses the local build to exercise the camera and scope code. The suite also
+checks rejected disc versions, corrupted
 prepared copies, unexpected changes in upstream source, misleading replay
 results and files that must stay private. The tree check examines the Git
 index, including force-added paths. Review the contents before any push.
@@ -65,7 +67,7 @@ describe one machine and a short route.
 |---|---|
 | Build from an empty work directory | Prepared the disc, fetched both pinned revisions and built two arm64 apps |
 | Package check | Both local ad hoc signatures passed deep verification |
-| Source checks | Seven tests passed |
+| Source checks | Seven tests passed in the initial build |
 | 1×, MSAA off | 640 × 448, on-foot movement and three player shots |
 | 2×, 4× MSAA | Booted at 1280 × 896 with four Metal samples |
 | 3×, MSAA off | 1920 × 1344, on-foot movement and three player shots |
@@ -83,6 +85,50 @@ The FPS readout counts nonblank framebuffer latches over the previous
 sampling interval, about half a second. Milliseconds are 1000 divided by
 that rate. This is an average frame interval. It cannot measure individual
 stutters, GPU time, simulation speed or input latency.
+
+## Widescreen checks
+
+After building, run the source tests again. The local projection test compiles
+the camera and scope margin routines with a recording sprite. It checks both
+edges after conversion to integer vertices, including fractional margins.
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 scripts/smoke.py --campaign --scale 1
+python3 scripts/smoke.py --campaign --aspect 16:10 --scale 2 --msaa
+python3 scripts/smoke.py --campaign --aspect 16:9 --scale 3 --hud center
+python3 scripts/smoke.py --campaign --aspect 21:9 --scale 1
+```
+
+Each wide run must start at the original menu width and transition to the
+requested level width. The test checks both the available side margin and
+the HUD offset selected by the game. It also pauses and resumes on the beach.
+The world behind the pause menu must keep its wide resolution.
+
+### Local results on the US disc
+
+All ten source tests passed after the build. Each of the four D-Day runs
+recorded 185 samples, movement on foot and three player shots. All three
+wide routes paused and resumed after the first shot.
+
+| Aspect | Scale | MSAA | Level image | HUD |
+|---|---|---|---|---|
+| Original 4:3 | 1× | Off | 640 × 448 | Original |
+| 16:10 | 2× | 4× | 1440 × 896 | Edges |
+| 16:9 | 3× | Off | 2400 × 1344 | Center |
+| 21:9 | 1× | Off | 1040 × 448 | Edges |
+
+A separate Metal presentation check used a 1280 × 800 target. It showed
+the original menu centered and the 16:9 level at 1280 × 720 with 40 pixels
+of black above and below. Local 21:9 frame captures showed the centered
+reticle, edge HUD and a full-width pause backdrop. The initial backdrop
+covered only the middle of the scene. After widening it, a one-pixel gap
+remained at the sides during the intro. Rounding the outer sprite vertices
+outward closed that gap.
+
+The scope check tests geometry. The textured scope, binoculars and split
+screen still need visual checks in gameplay. See [Widescreen](Widescreen.md)
+for the rendering details.
 
 ## Manual route for the next check
 

@@ -3,6 +3,8 @@
 import shutil
 from pathlib import Path
 
+from widescreen import integrate
+
 ROOT = Path(__file__).resolve().parent.parent
 BASE = ROOT / ".build/upstream"
 WORK = ROOT / ".build/src"
@@ -253,6 +255,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     )
     for name in ("SetupView.swift", "Profile.swift"):
         files[MAC + name] = (ROOT / "apple" / name).read_text()
+    integrate(edit, files, ROOT)
     return files
 
 

@@ -13,6 +13,22 @@ enum ProfileCheck {
         }
         let defaults = Picture(classic: false, requested: 0, antialias: false)
         precondition(defaults.scale == 3 && defaults.samples == 1)
+        precondition(defaults.aspect == .original && !defaults.centeredHUD)
+        let widths = [640, 720, 800, 1040]
+        precondition(CampaignAspect.allCases.map(\.bufferWidth) == widths)
+        for (index, aspect) in CampaignAspect.allCases.enumerated() {
+            let reference = Picture(classic: true, requested: 4, antialias: true,
+                                    aspect: aspect, centerHUD: true)
+            precondition(reference.aspect == .original && !reference.centeredHUD)
+            precondition(reference.dimensions == "640 × 448")
+            for n in 1...4 {
+                let wide = Picture(classic: false, requested: n, antialias: false,
+                                   aspect: aspect, centerHUD: true)
+                precondition(wide.centeredHUD == (index != 0))
+                precondition(wide.dimensions == "\(widths[index] * n) × \(448 * n)")
+                precondition(wide.lines == n * 480)
+            }
+        }
         var counter = FrameSample()
         precondition(counter.observe(count: 0, now: 10) == nil)
         precondition(counter.observe(count: 30, now: 10.5) == 60)

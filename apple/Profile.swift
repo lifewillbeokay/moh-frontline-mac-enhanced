@@ -1,14 +1,41 @@
 import Foundation
 
+/// Choices stay stable across launches and changes to their order in setup.
+enum CampaignAspect: String, CaseIterable {
+    case original = "4:3"
+    case laptop = "16:10"
+    case wide = "16:9"
+    case ultrawide = "21:9"
+
+    var ratio: Float {
+        switch self {
+        case .original: return 0  // Use the original video path.
+        case .laptop: return 16.0 / 10
+        case .wide: return 16.0 / 9
+        case .ultrawide: return 21.0 / 9
+        }
+    }
+
+    // GX aligns the 448-line image to whole groups of 16 horizontal pixels.
+    var bufferWidth: Int {
+        self == .original ? 640 : Int((ratio * 448 / 16).rounded()) * 16
+    }
+}
+
 /// The scale is relative to the 640 × 448 game image. The Apple runtime takes
 /// a nominal line count based on a 480-line output signal.
 struct Picture: Equatable {
     let scale: Int
     let samples: Int
+    let aspect: CampaignAspect
+    let centeredHUD: Bool
     var lines: Int { scale * 480 }
-    var dimensions: String { "\(640 * scale) × \(448 * scale)" }
+    var dimensions: String { "\(aspect.bufferWidth * scale) × \(448 * scale)" }
 
-    init(classic: Bool, requested: Int, antialias: Bool) {
+    init(classic: Bool, requested: Int, antialias: Bool,
+         aspect: CampaignAspect = .original, centerHUD: Bool = false) {
+        self.aspect = classic ? .original : aspect
+        centeredHUD = self.aspect != .original && centerHUD
         scale = classic ? 1 : ((1...4).contains(requested) ? requested : 3)
         samples = classic || !antialias ? 1 : 4
     }

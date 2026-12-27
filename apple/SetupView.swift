@@ -6,6 +6,8 @@ enum Profile {
     static let edition = classic ? "Classic" : "Enhanced"
     static let title = "Frontline " + edition
     static let scaleKey = "internalScale"
+    static let aspectKey = "campaignAspect"
+    static let hudKey = "centerHUD"
     static let aaKey = "multisampling"
     static let fpsKey = "showFrameRate"
 
@@ -27,12 +29,15 @@ enum Profile {
     static func apply() {
         let defaults = UserDefaults.standard
         let picture = Picture(classic: classic, requested: defaults.integer(forKey: scaleKey),
-                              antialias: defaults.bool(forKey: aaKey))
+                              antialias: defaults.bool(forKey: aaKey),
+                              aspect: CampaignAspect(rawValue: defaults.string(forKey: aspectKey) ?? "") ?? .original,
+                              centerHUD: defaults.bool(forKey: hudKey))
         if !classic { updateLook() }
         FrontlineSetGameMode(Int32(FrontlineModeClassic))
         FrontlineSetRenderLines(Int32(picture.lines))
         FrontlineSetMsaa(Int32(picture.samples))
-        FrontlineSetWidescreen(0)
+        FrontlineSetWidescreen(picture.aspect.ratio)
+        EnhancedSetCenteredHud(picture.centeredHUD)
         FrontlineSetHighFrameRate(false)
         FrontlineSetDrawDistance(1)
         FrontlineSetPictureSize(1)
@@ -122,13 +127,16 @@ private struct Chart: View {
 struct SetupView: View {
     let play: () -> Void
     @AppStorage(Profile.scaleKey) private var scale = 3
+    @AppStorage(Profile.aspectKey) private var aspect: CampaignAspect = .original
+    @AppStorage(Profile.hudKey) private var centered = false
     @AppStorage(Profile.aaKey) private var aa = false
     @AppStorage(Profile.fpsKey) private var fps = false
     @Environment(\.openSettings) private var openSettings
     @State private var disc = Disc.current()
 
     private var picture: Picture {
-        Picture(classic: Profile.classic, requested: scale, antialias: aa)
+        Picture(classic: Profile.classic, requested: scale, antialias: aa,
+                aspect: aspect, centerHUD: centered)
     }
 
     var body: some View {
@@ -144,12 +152,27 @@ struct SetupView: View {
                 }
                 .foregroundStyle(.white).padding(.leading, 34)
             }
-            .frame(height: 165)
+            .frame(height: 150)
             Form {
                 Section {
                     if Profile.classic {
                         LabeledContent("Internal resolution", value: "1×   ·   640 × 448")
                     } else {
+                        Picker("Campaign aspect", selection: $aspect) {
+                            ForEach(CampaignAspect.allCases, id: \.self) { mode in
+                                Text(mode.rawValue).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .help("Widescreen adds more of the world on either side in single player.")
+                        if aspect != .original {
+                            Picker("HUD position", selection: $centered) {
+                                Text("Screen edges").tag(false)
+                                Text("4:3 center").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .help("Place the compass, health and ammo at the edges or keep them within the original frame.")
+                        }
                         HStack {
                             Text("Internal resolution")
                             Spacer()
@@ -163,7 +186,11 @@ struct SetupView: View {
                     Toggle("Show FPS and frame time", isOn: $fps)
                         .help("Press F9 while playing to toggle the counter.")
                 } header: { Text("Display") } footer: {
-                    Text("Original 4:3 framing and gameplay. Press F9 to toggle the counter.")
+                    if picture.aspect == .original {
+                        Text("Original 4:3 framing and gameplay. Press F9 to toggle the counter.")
+                    } else {
+                        Text("A wider campaign view. Menus, movies and split screen stay at 4:3.")
+                    }
                 }
                 Section("Game data") {
                     LabeledContent("GameCube · US revision 0") {

@@ -35,6 +35,11 @@ for edition in Enhanced Classic; do
     app=".build/$name.app"
     rm -rf "$app"
     ditto ".build/mac/apps/macos/Frontline Rewritten.app" "$app"
+    # The upstream post-build copy runs only if Swift relinks. A change to
+    # game code alone can otherwise leave a stale module in both apps.
+    module="$app/Contents/Frameworks/FrontlineGame.so"
+    cp .build/mac/game/FrontlineGame.so "$module"
+    codesign --force --sign - "$module"
     info="$app/Contents/Info.plist"
     mv "$app/Contents/MacOS/Frontline Rewritten" "$app/Contents/MacOS/$name"
     plutil -insert PreparedDisc -string "$disc_key" "$info"

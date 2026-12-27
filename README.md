@@ -2,27 +2,23 @@
 
 **A native Apple silicon build of Medal of Honor: Frontline from your own US GameCube disc.**
 
-[Build and play](#build-and-play) · [Controls](#controls) · [Feature plan](docs/FeaturePlan.md) · [Test results](docs/Validation.md)
+[Build and play](#build-and-play) · [Widescreen](#widescreen) · [Controls](#controls) · [Feature plan](docs/FeaturePlan.md) · [Test results](docs/Validation.md)
 
-The first experimental build reaches Omaha Beach. Automated runs at 1× and 3×
-confirmed movement on foot and three player shots each.
-Both apps use the Apple runtime's **Classic** game mode. Enhanced
-lets you raise the internal resolution, smooth edges and tune mouse aim while
-keeping the original 4:3 view. Campaign completion and save compatibility are
-still unverified.
+Play the campaign in its original framing or see more of Omaha Beach in
+**16:10, 16:9 or 21:9**. Both apps use the Apple runtime's Classic gameplay
+mode. This build is experimental. Testing covers the opening of D-Day.
+Full campaign progression and save compatibility still need verification.
 
 | | Frontline Enhanced | Frontline Classic |
 |---|---|---|
 | Internal resolution | 1× through 4×, starts at **3×** | Fixed at 1× |
+| Campaign aspect | 4:3 by default, 16:10, 16:9 or 21:9 | Original 4:3 |
+| Compass, health and ammo | Screen edges or original center area | Original placement |
 | Edge smoothing | Optional 4× MSAA, off by default | Off |
 | Mouse | Look speed, invert Y, separate aim and scope sliders | Look speed and invert Y |
 | Controls | Rebind keys and controller buttons | Rebind keys and controller buttons |
 | Performance | F9 for FPS and average frame interval | Same |
 | Saves | Enhanced slot A | Separate Classic slot A |
-
-The game image is 640 × 448 at 1×, 1280 × 896 at 2×, 1920 × 1344 at 3× and
-2560 × 1792 at 4×. Metal scales that image to the original display shape.
-Window size and internal resolution are independent.
 
 ## Build and play
 
@@ -52,6 +48,31 @@ open directly from Finder.
 Run `./scripts/build.sh` without a path to rebuild using the prepared files.
 If the build runs low on memory, use `JOBS=2 ./scripts/build.sh`. To prepare
 another image, supply its path again.
+
+## Widescreen
+
+Before pressing **Play**, choose **Campaign aspect**. Try **16:10** on a
+MacBook or **16:9** on a typical external display. Use **21:9** for an
+ultrawide view. Select **Screen edges** to move the compass and ammo outward,
+or **4:3 center** to keep them in their original positions. The app remembers
+both choices. Quit and reopen to change the display settings.
+
+The camera shows more world to the sides and keeps the vertical view.
+The main menu, loading art, movies and split screen keep the original
+framing. Pause keeps the wide view behind the centered objectives.
+If the window and game differ in shape, the unused area stays black.
+
+| Campaign aspect | Internal image at 1× | At 3× |
+|---|---|---|
+| Original 4:3 | 640 × 448 | 1920 × 1344 |
+| 16:10 | 720 × 448 | 2160 × 1344 |
+| 16:9 | 800 × 448 | 2400 × 1344 |
+| 21:9 | 1040 × 448 | 3120 × 1344 |
+
+The GameCube graphics interface aligns buffer widths to 16 pixels at 1×.
+Metal presents each wide image at the selected ratio. Window size and
+render resolution are independent. See [how framing works](docs/Widescreen.md)
+and [which scenes were checked](docs/Validation.md#widescreen-checks).
 
 ## Controls
 
