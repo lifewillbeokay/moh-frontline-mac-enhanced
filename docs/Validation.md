@@ -10,12 +10,19 @@ python3 scripts/check_tree.py
 ```
 
 The standalone tests use synthetic data. They compile the Swift picture and
-FPS logic, C++ mouse multipliers and viewport calculations. One extra test
-uses the local build to exercise the camera and scope code. The suite also
+FPS logic, C++ mouse multipliers, viewport calculations and frame selection.
+One extra test uses the local build to exercise the camera and scope code. The suite also
 checks rejected disc versions, corrupted
 prepared copies, unexpected changes in upstream source, misleading replay
 results and files that must stay private. The tree check examines the Git
 index, including force-added paths. Review the contents before any push.
+
+## Performance checks
+
+[Performance](Performance.md) covers the 60 and 120 Hz presentation
+tests, CPU and GPU timings, the pixel comparison and the optional GCI
+fixture. For the separate smoke checks below, add `--metal` to exercise
+the Enhanced mesh path. Without the flag they use GX at the chosen scale.
 
 ## Local Metal checks
 

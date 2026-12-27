@@ -11,7 +11,8 @@ provides the model for a local build, separate profiles and familiar shortcuts.
 Its static recompilation tools target a different game. Frontline already has
 an Apple silicon source port with a Metal implementation of GameCube graphics.
 We build that pinned runtime locally, force Classic gameplay in both apps,
-and expose resolution, MSAA, campaign aspect and HUD placement separately.
+and expose geometry acceleration, resolution, MSAA, campaign aspect and
+HUD placement separately.
 
 [Kyle's Frontline PC port at bc840d8](https://github.com/kyleckroeger/moh-frontline-pc/tree/bc840d858ae5009ac2bca0ace0eee7ce02a88a10)
 is the reference for game-specific behavior and validation. The Mac build
@@ -22,7 +23,7 @@ uses neither its Windows executable nor its graphics backend.
 | Display | 3× default, 1–4×, 4× MSAA, 16× filtering, bicubic artwork | Window or custom height, up to 8× MSAA and 16× filtering | 3× default, 1–4× and optional 4× MSAA. Classic stays at 1× |
 | Framing | Wider campaign, menus and split screen at 4:3 | Wide view, configurable HUD placement and scope masking | [Three wide presets](Widescreen.md) and two HUD layouts. Classic stays at 4:3 |
 | Controls | F1, rebinding, crouch choices and contextual prompts | Separate aim and scope, lean choices, point-and-click menus | F1 controls, rebinding and two Enhanced mouse multipliers |
-| Timing | F9, performance settings and scene benchmarks | Smooth camera and object motion between game updates | F9 shows framebuffer rate and average interval. Original timing path |
+| Timing | F9, performance settings and scene benchmarks | Smooth camera and object motion between game updates | F9, [Metal geometry and frame pacing checks](Performance.md), original 59.94 Hz clock |
 | Saves | Separate cards, backups, F5/F8 and five slots | GameCube saves compatible with Dolphin | Separate GCI directories. Save round-trip still needs a test |
 | Regression checks | Repeatable campaign inputs and scene measurements | Recorded routes, game-state fingerprints, comparisons with Dolphin | Metal boot tests and an opening mission replay |
 
@@ -59,9 +60,10 @@ uses neither its Windows executable nor its graphics backend.
   with a mouse and a controller. Reach the captain, complete the first objective,
   then save and reload at a supported point. Confirm the other profile's card
   remains untouched.
-- **Measure before tuning.** Collect CPU and GPU time, long frames and shader
-  compilation during the landing, heavy smoke and the first bunker at 1×,
-  3× and 3× with MSAA. Track game updates independently from presentation.
+- **Follow up on the 3× measurements.** Capture the cause of the longest
+  gaps in the [Omaha runs](Performance.md). Compare the same route at
+  1× and 3× with MSAA. Check physical presentation and audio under load
+  while tracking game updates independently.
 - **Extend display coverage.** Check soldiers entering the edges of the view,
   zoom, briefings, cutscenes and split screen in later missions.
   Test 16× anisotropic filtering on sand and

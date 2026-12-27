@@ -97,9 +97,20 @@ def validate(text, scale, aa, campaign, aspect="4:3", hud="edges"):
     return len(sized), sum(s[-1] for s in sized)
 
 
+def campaign_inputs():
+    route = ",".join(f"{n}:A" for n in range(7, 77, 3))
+    route += "".join(
+        f",{n}:@FORWARD+2,{n + 4}:@FIRE+0.25" for n in (85, 112, 135, 155, 175)
+    )
+    return route
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--scale", type=int, choices=range(1, 5), default=3)
+    p.add_argument(
+        "--metal", action="store_true", help="Use Enhanced geometry and pacing"
+    )
     p.add_argument("--msaa", action="store_true")
     p.add_argument("--campaign", action="store_true")
     p.add_argument("--aspect", choices=ASPECTS, default="4:3")
@@ -114,14 +125,13 @@ def main():
     label = f"{args.scale}x-{aa}aa-" + ("campaign" if args.campaign else "boot")
     if args.aspect != "4:3":
         label += "-" + args.aspect.replace(":", "x") + "-" + args.hud
+    if args.metal:
+        label += "-metal"
     path = ROOT / f"{label}.log"
     env = {
         k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
     }
-    route = ",".join(f"{n}:A" for n in range(7, 77, 3))
-    route += "".join(
-        f",{n}:@FORWARD+2,{n + 4}:@FIRE+0.25" for n in (85, 112, 135, 155, 175)
-    )
+    route = campaign_inputs()
     if args.aspect != "4:3":
         route += ",165:@PAUSE,169:@PAUSE"
         env["FRONTLINE_WIDESCREEN"] = args.aspect
@@ -130,6 +140,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp, path.open("w") as log:
         env.update(
             FRONTLINE_MODE="classic",
+            FRONTLINE_RENDERER="modern" if args.metal else "gx",
             FRONTLINE_RESOLUTION=str(480 * args.scale),
             FRONTLINE_MSAA=str(aa),
             FRONTLINE_CARD_A=tmp,

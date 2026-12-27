@@ -5,6 +5,7 @@ enum ProfileCheck {
     static func main() {
         for requested in 0...5 {
             let classic = Picture(classic: true, requested: requested, antialias: true)
+            precondition(!classic.metalMeshes)
             precondition(classic.dimensions == "640 × 448" && classic.lines == 480 && classic.samples == 1)
             let enhanced = Picture(classic: false, requested: requested, antialias: true)
             let valid = (1...4).contains(requested) ? requested : 3
@@ -12,6 +13,9 @@ enum ProfileCheck {
             precondition(enhanced.dimensions == "\(valid * 640) × \(valid * 448)")
         }
         let defaults = Picture(classic: false, requested: 0, antialias: false)
+        precondition(defaults.metalMeshes)
+        precondition(!Picture(classic: false, requested: 3, antialias: false,
+                              accelerate: false).metalMeshes)
         precondition(defaults.scale == 3 && defaults.samples == 1)
         precondition(defaults.aspect == .original && !defaults.centeredHUD)
         let widths = [640, 720, 800, 1040]

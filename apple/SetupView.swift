@@ -8,6 +8,7 @@ enum Profile {
     static let scaleKey = "internalScale"
     static let aspectKey = "campaignAspect"
     static let hudKey = "centerHUD"
+    static let meshKey = "metalMeshes"
     static let aaKey = "multisampling"
     static let fpsKey = "showFrameRate"
 
@@ -31,7 +32,8 @@ enum Profile {
         let picture = Picture(classic: classic, requested: defaults.integer(forKey: scaleKey),
                               antialias: defaults.bool(forKey: aaKey),
                               aspect: CampaignAspect(rawValue: defaults.string(forKey: aspectKey) ?? "") ?? .original,
-                              centerHUD: defaults.bool(forKey: hudKey))
+                              centerHUD: defaults.bool(forKey: hudKey),
+                              accelerate: defaults.object(forKey: meshKey) as? Bool ?? true)
         if !classic { updateLook() }
         FrontlineSetGameMode(Int32(FrontlineModeClassic))
         FrontlineSetRenderLines(Int32(picture.lines))
@@ -41,7 +43,7 @@ enum Profile {
         FrontlineSetHighFrameRate(false)
         FrontlineSetDrawDistance(1)
         FrontlineSetPictureSize(1)
-        FrontlineSetModernRenderer(false)
+        FrontlineSetModernRenderer(picture.metalMeshes)
         FrontlineSetUnfairAI(false)
         FrontlineSetFullAutoSpringfield(false)
         FrontlineSetFieldOfView(70)
@@ -129,6 +131,7 @@ struct SetupView: View {
     @AppStorage(Profile.scaleKey) private var scale = 3
     @AppStorage(Profile.aspectKey) private var aspect: CampaignAspect = .original
     @AppStorage(Profile.hudKey) private var centered = false
+    @AppStorage(Profile.meshKey) private var accelerate = true
     @AppStorage(Profile.aaKey) private var aa = false
     @AppStorage(Profile.fpsKey) private var fps = false
     @Environment(\.openSettings) private var openSettings
@@ -136,7 +139,7 @@ struct SetupView: View {
 
     private var picture: Picture {
         Picture(classic: Profile.classic, requested: scale, antialias: aa,
-                aspect: aspect, centerHUD: centered)
+                aspect: aspect, centerHUD: centered, accelerate: accelerate)
     }
 
     var body: some View {
@@ -152,7 +155,7 @@ struct SetupView: View {
                 }
                 .foregroundStyle(.white).padding(.leading, 34)
             }
-            .frame(height: 150)
+            .frame(height: Profile.classic ? 150 : 120)
             Form {
                 Section {
                     if Profile.classic {
@@ -181,6 +184,8 @@ struct SetupView: View {
                                 ForEach(1...4, id: \.self) { n in Text("\(n)×").tag(n) }
                             }.labelsHidden().pickerStyle(.segmented).frame(width: 190)
                         }
+                        Toggle("Accelerate geometry with Metal", isOn: $accelerate)
+                            .help("Use the GPU for mesh transforms and original lighting. Turn off to compare the Classic rendering path.")
                         Toggle("Smooth edges with 4× MSAA", isOn: $aa)
                     }
                     Toggle("Show FPS and frame time", isOn: $fps)

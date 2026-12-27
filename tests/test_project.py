@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -9,13 +10,29 @@ ROOT = Path(__file__).resolve().parents[1]
 # Imports below use the same top-level modules as the command-line scripts.
 sys.path.insert(0, str(ROOT / "scripts"))
 from check_tree import audit
-from overlay import replace_once
+from overlay import replace_once, restore_source
 from smoke import validate
 from stage import stage
 from verify import verify
 
 
 class ProjectTests(unittest.TestCase):
+    def test_removing_a_probe_triggers_one_rebuild(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "pinned.cpp"
+            dest = Path(directory) / "build/input.cpp"
+            source.write_text("baseline")
+            os.utime(source, (1, 1))
+            restore_source(source, dest)
+            dest.write_text("measured")
+            os.utime(dest, (2, 2))
+            restore_source(source, dest)
+            self.assertEqual(dest.read_text(), "baseline")
+            updated = dest.stat().st_mtime_ns
+            self.assertGreater(updated, 2_000_000_000)
+            restore_source(source, dest)
+            self.assertEqual(dest.stat().st_mtime_ns, updated)
+
     def test_staging_is_stable_and_rejects_damaged_copies(self):
         with tempfile.TemporaryDirectory() as tmp, patch("stage.verify"):
             root = Path(tmp)

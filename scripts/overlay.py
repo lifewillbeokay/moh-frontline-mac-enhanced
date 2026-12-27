@@ -1,8 +1,10 @@
 """Prepare a private working copy. No edits to a checkout or to the disc."""
 
+import filecmp
 import shutil
 from pathlib import Path
 
+from performance import integrate_performance
 from widescreen import integrate
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -256,7 +258,20 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     for name in ("SetupView.swift", "Profile.swift"):
         files[MAC + name] = (ROOT / "apple" / name).read_text()
     integrate(edit, files, ROOT)
+    integrate_performance(edit, files, ROOT)
     return files
+
+
+def restore_source(src, dest):
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+    elif dest.stat().st_mtime_ns != src.stat().st_mtime_ns and not filecmp.cmp(
+        src, dest, shallow=False
+    ):
+        # After removing a probe, the pinned source can be older than its
+        # instrumented object. Use the current mtime so Ninja recompiles it.
+        shutil.copy(src, dest)
 
 
 def main():
@@ -266,10 +281,7 @@ def main():
         path = src.relative_to(BASE)
         if ".git" in path.parts or path.as_posix() in files or not src.is_file():
             continue
-        dest = WORK / path
-        if not dest.exists() or dest.stat().st_mtime_ns != src.stat().st_mtime_ns:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
+        restore_source(src, WORK / path)
     for name, text in files.items():
         dest = WORK / name
         dest.parent.mkdir(parents=True, exist_ok=True)

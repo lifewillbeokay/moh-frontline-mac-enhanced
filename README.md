@@ -2,7 +2,7 @@
 
 **A native Apple silicon build of Medal of Honor: Frontline from your own US GameCube disc.**
 
-[Build and play](#build-and-play) · [Widescreen](#widescreen) · [Controls](#controls) · [Feature plan](docs/FeaturePlan.md) · [Test results](docs/Validation.md)
+[Build and play](#build-and-play) · [Widescreen](#widescreen) · [Performance](docs/Performance.md) · [Controls](#controls) · [Feature plan](docs/FeaturePlan.md) · [Test results](docs/Validation.md)
 
 Play the campaign in its original framing or see more of Omaha Beach in
 **16:10, 16:9 or 21:9**. Both apps use the Apple runtime's Classic gameplay
@@ -14,6 +14,7 @@ Full campaign progression and save compatibility still need verification.
 | Internal resolution | 1× through 4×, starts at **3×** | Fixed at 1× |
 | Campaign aspect | 4:3 by default, 16:10, 16:9 or 21:9 | Original 4:3 |
 | Compass, health and ammo | Screen edges or original center area | Original placement |
+| Geometry | GPU transforms and original vertex lighting by default | Original GX path |
 | Edge smoothing | Optional 4× MSAA, off by default | Off |
 | Mouse | Look speed, invert Y, separate aim and scope sliders | Look speed and invert Y |
 | Controls | Rebind keys and controller buttons | Rebind keys and controller buttons |
@@ -73,6 +74,15 @@ The GameCube graphics interface aligns buffer widths to 16 pixels at 1×.
 Metal presents each wide image at the selected ratio. Window size and
 render resolution are independent. See [how framing works](docs/Widescreen.md)
 and [which scenes were checked](docs/Validation.md#widescreen-checks).
+
+## Performance
+
+For a 60 Hz display, start at **3×** with **Accelerate geometry with
+Metal** on and **4× MSAA** off. Turning off acceleration keeps your
+resolution and framing so you can compare the same scene. F9 shows how
+frequently the game supplies a new framebuffer. The game clock stays at
+59.94 Hz even on a 120 Hz display. See [timings and test instructions](docs/Performance.md)
+for frame pacing, clock accuracy and limits of the measurements.
 
 ## Controls
 
