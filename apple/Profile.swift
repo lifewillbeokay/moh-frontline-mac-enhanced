@@ -30,13 +30,15 @@ struct Picture: Equatable {
     let aspect: CampaignAspect
     let centeredHUD: Bool
     let metalMeshes: Bool
+    let persistentBodies: Bool
     var lines: Int { scale * 480 }
     var dimensions: String { "\(aspect.bufferWidth * scale) × \(448 * scale)" }
 
     init(classic: Bool, requested: Int, antialias: Bool,
          aspect: CampaignAspect = .original, centerHUD: Bool = false,
-         accelerate: Bool = true) {
+         accelerate: Bool = true, bodies: Bool = false) {
         metalMeshes = !classic && accelerate
+        persistentBodies = metalMeshes && bodies
         self.aspect = classic ? .original : aspect
         centeredHUD = self.aspect != .original && centerHUD
         scale = classic ? 1 : ((1...4).contains(requested) ? requested : 3)

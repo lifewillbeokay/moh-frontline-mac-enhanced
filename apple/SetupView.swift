@@ -8,6 +8,7 @@ enum Profile {
     static let scaleKey = "internalScale"
     static let aspectKey = "campaignAspect"
     static let hudKey = "centerHUD"
+    static let bodiesKey = "persistentBodies"
     static let meshKey = "metalMeshes"
     static let aaKey = "multisampling"
     static let fpsKey = "showFrameRate"
@@ -33,7 +34,8 @@ enum Profile {
                               antialias: defaults.bool(forKey: aaKey),
                               aspect: CampaignAspect(rawValue: defaults.string(forKey: aspectKey) ?? "") ?? .original,
                               centerHUD: defaults.bool(forKey: hudKey),
-                              accelerate: defaults.object(forKey: meshKey) as? Bool ?? true)
+                              accelerate: defaults.object(forKey: meshKey) as? Bool ?? true,
+                              bodies: defaults.bool(forKey: bodiesKey))
         if !classic { updateLook() }
         FrontlineSetGameMode(Int32(FrontlineModeClassic))
         FrontlineSetRenderLines(Int32(picture.lines))
@@ -44,6 +46,7 @@ enum Profile {
         FrontlineSetDrawDistance(1)
         FrontlineSetPictureSize(1)
         FrontlineSetModernRenderer(picture.metalMeshes)
+        EnhancedSetBodies(picture.persistentBodies)
         FrontlineSetUnfairAI(false)
         FrontlineSetFullAutoSpringfield(false)
         FrontlineSetFieldOfView(70)
@@ -131,6 +134,7 @@ struct SetupView: View {
     @AppStorage(Profile.scaleKey) private var scale = 3
     @AppStorage(Profile.aspectKey) private var aspect: CampaignAspect = .original
     @AppStorage(Profile.hudKey) private var centered = false
+    @AppStorage(Profile.bodiesKey) private var bodies = false
     @AppStorage(Profile.meshKey) private var accelerate = true
     @AppStorage(Profile.aaKey) private var aa = false
     @AppStorage(Profile.fpsKey) private var fps = false
@@ -139,7 +143,7 @@ struct SetupView: View {
 
     private var picture: Picture {
         Picture(classic: Profile.classic, requested: scale, antialias: aa,
-                aspect: aspect, centerHUD: centered, accelerate: accelerate)
+                aspect: aspect, centerHUD: centered, accelerate: accelerate, bodies: bodies)
     }
 
     var body: some View {
@@ -186,6 +190,11 @@ struct SetupView: View {
                         }
                         Toggle("Accelerate geometry with Metal", isOn: $accelerate)
                             .help("Use the GPU for mesh transforms and original lighting. Turn off to compare the Classic rendering path.")
+                        Toggle("Persistent bodies", isOn: $bodies)
+                            .disabled(!accelerate)
+                            .help(accelerate
+                                  ? "Keep fallen enemies visible in loaded areas during the campaign."
+                                  : "Turn on Metal geometry to keep fallen enemies visible.")
                         Toggle("Smooth edges with 4× MSAA", isOn: $aa)
                     }
                     Toggle("Show FPS and frame time", isOn: $fps)

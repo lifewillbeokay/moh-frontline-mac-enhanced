@@ -6,7 +6,8 @@
 
 Play the campaign in its original framing or see more of Omaha Beach in
 **16:10, 16:9 or 21:9**. Both apps use the Apple runtime's Classic gameplay
-mode. This build is experimental. Testing covers the opening of D-Day.
+mode. This build is experimental. Testing covers the opening of D-Day
+and a controlled Seaside Stowaway route.
 Full campaign progression and save compatibility still need verification.
 
 | | Frontline Enhanced | Frontline Classic |
@@ -15,6 +16,7 @@ Full campaign progression and save compatibility still need verification.
 | Campaign aspect | 4:3 by default, 16:10, 16:9 or 21:9 | Original 4:3 |
 | Compass, health and ammo | Screen edges or original center area | Original placement |
 | Geometry | GPU transforms and original vertex lighting by default | Original GX path |
+| [Persistent bodies](docs/PersistentBodies.md) | Optional for campaign enemies with Metal geometry, off by default | Original fades |
 | Edge smoothing | Optional 4× MSAA, off by default | Off |
 | Mouse | Look speed, invert Y, separate aim and scope sliders | Look speed and invert Y |
 | Controls | Rebind keys and controller buttons | Rebind keys and controller buttons |
@@ -49,6 +51,14 @@ open directly from Finder.
 Run `./scripts/build.sh` without a path to rebuild using the prepared files.
 If the build runs low on memory, use `JOBS=2 ./scripts/build.sh`. To prepare
 another image, supply its path again.
+
+## Persistent bodies
+
+Before pressing **Play**, enable **Persistent bodies** under **Display**.
+Leave **Accelerate geometry with Metal** on. Enhanced can keep a fallen
+enemy visible while that area stays loaded. The copy has no collision,
+AI or pickups. Allies and scripted beach casualties keep the original
+fades. See the [limits and checks](docs/PersistentBodies.md).
 
 ## Widescreen
 

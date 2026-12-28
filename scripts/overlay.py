@@ -4,6 +4,7 @@ import filecmp
 import shutil
 from pathlib import Path
 
+from bodies import integrate_bodies
 from performance import integrate_performance
 from widescreen import integrate
 
@@ -259,6 +260,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
         files[MAC + name] = (ROOT / "apple" / name).read_text()
     integrate(edit, files, ROOT)
     integrate_performance(edit, files, ROOT)
+    integrate_bodies(edit, files, ROOT)
     return files
 
 

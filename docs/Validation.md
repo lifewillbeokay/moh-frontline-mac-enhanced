@@ -24,6 +24,14 @@ tests, CPU and GPU timings, the pixel comparison and the optional GCI
 fixture. For the separate smoke checks below, add `--metal` to exercise
 the Enhanced mesh path. Without the flag they use GX at the chosen scale.
 
+## Persistent bodies
+
+[Persistent bodies](PersistentBodies.md) describes the controlled Seaside
+route. Its fixed-step replay compares game state and event timing. A
+separate real-time run measures frame delivery with up to 16 visible
+copies. The launcher check covers the default, Metal dependency and
+Classic exclusion.
+
 ## Local Metal checks
 
 [Build both apps](../README.md#build-and-play) first. The headless runner
