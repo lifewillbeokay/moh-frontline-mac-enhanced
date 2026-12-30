@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from bodies import integrate_bodies
+from companions import integrate_companions
 from enhancements import integrate_enhancements
 from interaction import integrate_interaction
 from states import integrate_states
@@ -303,6 +304,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     integrate(edit, files, ROOT)
     integrate_performance(edit, files, ROOT)
     integrate_bodies(edit, files, ROOT)
+    integrate_companions(edit, files, ROOT)
     integrate_enhancements(edit, files, ROOT)
     integrate_interaction(edit, files, ROOT)
     integrate_mission(edit, files, ROOT)
