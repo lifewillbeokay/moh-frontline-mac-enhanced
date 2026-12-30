@@ -168,7 +168,25 @@ int main() {
         assert(std::abs(changes - 120/vi) < 2);
         if (hz == 60) assert(changes > rawChanges);
     }
+    // Metal occasionally moves the next target ~130 us forward. If
+    // the last cutoff just missed tick N, we must not jump to N + 1.
+    DisplayPhase phase;
+    const double lead = 0.050;
+    const double start = 10.0;
+    const double first = phase.cutoff(start, start - lead);
     Frame f;
+    f.nextLatchTime = first + 0.000050;
+    assert(!DisplayPhase::queued(f, first));
+    f.nextLatchTime += vi;
+    const double corrected = start + 1.0/60 + 0.000130;
+    const double second = phase.cutoff(corrected, corrected - lead);
+    assert(!DisplayPhase::queued(f, second));
+    // Catch up at once after a missed callback or a refresh mode switch.
+    const double late = corrected + 2.0/60;
+    assert(std::abs(phase.cutoff(late, late - lead) - (late - lead + 0.002)) < 1e-9);
+    const double changed = late + 1.0/120;
+    assert(std::abs(phase.cutoff(changed, changed - 0.020) - (changed - 0.018)) < 1e-9);
+
     f.nextLatchTime = 3;
     assert(!DisplayPhase::queued(f,2.999));
     assert(DisplayPhase::queued(f,3));

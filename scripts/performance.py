@@ -37,8 +37,29 @@ extern "C" bool EnhancedPacing() { return g_modernRenderer.load(std::memory_orde
         """#include <mach/mach_time.h>
 #import <QuartzCore/CABase.h>
 #include "Pacing.hpp"
+#include "../Deadline.hpp"
 extern "C" bool EnhancedPacing();""",
     )
+    # The real window keeps CAMetalDisplayLink. Only the synthetic display
+    # worker needs a second deadline timer to stand in for the display link.
+    files["platform/src/Deadline.hpp"] = (root / "apple/Deadline.hpp").read_text()
+    vi = "platform/src/vi.cpp"
+    edit(
+        vi,
+        "#include <mach/mach_time.h>",
+        '#include "Deadline.hpp"\nextern "C" bool EnhancedPacing();',
+    )
+    edit(
+        vi,
+        '    pthread_setname_np("frontline retrace");',
+        '    pthread_setname_np("frontline retrace");\n    FrameDeadline tick(EnhancedPacing());',
+    )
+    edit(
+        vi,
+        "mach_wait_until(g_startTicks + ns * tb.denom / tb.numer);",
+        "tick.wait(g_startTicks + ns * tb.denom / tb.numer);",
+    )
+    edit(display, "mach_wait_until(due);", "refresh.wait(due);")
     # The Swift presenter already runs at userInteractive. Match its QoS
     # in both offscreen runs. Prioritize the host drawing thread in Enhanced
     # without changing a single emulated thread priority or clock.
@@ -46,7 +67,8 @@ extern "C" bool EnhancedPacing();""",
         display,
         '            pthread_setname_np("frontline display");',
         """            pthread_setname_np("frontline display");
-            pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);""",
+            pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+            FrameDeadline refresh(EnhancedPacing());""",
     )
     threads = "platform/src/os/thread.cpp"
     edit(
@@ -111,8 +133,7 @@ bool CShellMenu::MemoryCardAutoLoad(int port) {""",
         + anchor,
     )
 
-    # Only the headless executable can start a trace. Set up the clock before
-    # starting either worker. A single write per event keeps lines intact.
+    # Start the clock before either worker. Write each event as one line.
     files[settings] += r"""
 #include <chrono>
 using BenchClock = std::chrono::steady_clock;
@@ -204,4 +225,78 @@ static void GameLoop() {""",
         r"""        std::fprintf(stderr, "[check] opened 6_1\n");
     if (std::getenv("FE_SMOKE") && std::strcmp(g_entries[entrynum].path, "data/6/6_2/level.viv") == 0)
         std::fprintf(stderr, "[check] opened 6_2\n");""",
+    )
+
+    install_window_trace(edit, files)
+
+
+def install_window_trace(edit, files):
+    bridge = "apps/shared/Bridge/FrontlineBridge.mm"
+    # Opt in before the game and presentation threads start. A terminal-launched
+    # window may be entirely occluded until activated. Never capture the mouse.
+    settings = "platform/src/settings.cpp"
+    display = "platform/src/gx/display.mm"
+    edit(
+        bridge,
+        "bool FrontlineStart(const char* folder, const char* cardA) {",
+        """#include <cstdlib>
+extern "C" void EnhancedStartTrace(bool);
+bool FrontlineStart(const char* folder, const char* cardA) {""",
+    )
+    edit(
+        bridge,
+        "    s_gameMain = gameMain;",
+        """    if (std::getenv("FE_SMOKE") && std::getenv("FE_WINDOW_TRACE"))
+        EnhancedStartTrace(false);
+    s_gameMain = gameMain;""",
+    )
+    edit(
+        "apps/macos/Sources/GameView.swift",
+        "    private(set) var captured = false",
+        """    private(set) var captured = false
+    private let tracing = getenv("FE_SMOKE") != nil && getenv("FE_WINDOW_TRACE") != nil""",
+    )
+    edit(
+        "apps/macos/Sources/GameView.swift",
+        "        let want = playing && focused",
+        "        let want = !tracing && playing && focused",
+    )
+    files[settings] += """
+extern "C" long long EnhancedWindowTime() { return measuring ? BenchMicros() : -1; }
+"""
+    edit(
+        display,
+        'extern "C" void EnhancedPresent(unsigned, bool);',
+        'extern "C" long long EnhancedWindowTime();\nextern "C" void EnhancedPresent(unsigned, bool);',
+    )
+    edit(
+        display,
+        "    MakePipelines(target.pixelFormat);",
+        """    const long long begin = drawable ? EnhancedWindowTime() : -1;
+    const double now = begin >= 0 ? CACurrentMediaTime() : 0;
+    MakePipelines(target.pixelFormat);""",
+    )
+    edit(
+        display,
+        "        [commands presentDrawable:drawable];",
+        r"""        if (begin >= 0) {
+            const unsigned latch = frame.latchRetrace;
+            const bool blank = frame.black || !frame.xfb;
+            // Use one clock offset for the entire run, even if a callback stalls.
+            static const double epoch = now - begin * 1e-6;
+            const long long due = llround((time - epoch) * 1e6);
+            static unsigned serial;
+            const unsigned idNumber = ++serial;
+            if (idNumber % 60 == 1)
+                std::fprintf(stderr, "[window] %lux%lu scale=%.0f vi=%ux%u playing=%d\n",
+                    (unsigned long)target.width, (unsigned long)target.height, frontline::RenderScale(),
+                    frame.width, frame.height, frontline::IsPlaying());
+            [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+                const double t = shown.presentedTime;
+                const long long actual = t > 0 ? llround((t - epoch) * 1e6) : 0;
+                std::fprintf(stderr, "[screen] %u %lld %lld %lld %u %d\n",
+                    idNumber, begin, due, actual, latch, blank);
+            }];
+        }
+        [commands presentDrawable:drawable];""",
     )

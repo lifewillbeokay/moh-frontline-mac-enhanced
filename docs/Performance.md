@@ -5,6 +5,66 @@ and MSAA off. The switch is on by default in Enhanced. Turn it off to
 compare rendering paths at the same resolution. Classic keeps the original
 GX path at 1×. Both paths use Metal for output.
 
+## Mac window timing
+
+On a 16 GB Apple M1, the Enhanced window delivered every frame in two
+135-second D-Day runs at the original **59.94 Hz**. Metal reported 8,100
+presentations per run on the built-in 60 Hz display. Eight were expected
+repeats. The original timers also held this cadence in the control run.
+Game updates were more evenly spaced with precise timers, although
+the longest interval in the first run exceeded the control.
+
+| D-Day, seconds 45–180 | Original timers | Precise timers | Repeat |
+|---|---:|---:|---:|
+| Displayed fresh frames per second | 59.939 | 59.939 | 59.939 |
+| 99th percentile update interval | 20.586 ms | 16.851 ms | 16.825 ms |
+| Longest update interval | 25.020 ms | 28.297 ms | 23.975 ms |
+| 99th percentile fresh picture interval | 16.668 ms | 16.668 ms | 16.668 ms |
+| Longest fresh picture interval | 33.336 ms | 33.335 ms | 33.335 ms |
+| Dropped drawables / skipped frame IDs | 0 / 0 | 0 / 0 | 0 / 0 |
+| Combined scene updates | 0 | 0 | 0 |
+| Simulation ticks / video retraces | 8,091 / 8,091 | 8,090 / 8,090 | 8,091 / 8,091 |
+
+These are separate real-time runs of the same scripted opening. A tick can
+fall on either side of the window boundary. All three recorded movement on
+foot and three successful shots. The scene rendered at 2160 × 1344, 16:10
+at 3×, MSAA off, with Metal geometry and all six save slots filled before
+measurement. The actual Metal drawable was 1760 × 1256. Audio output was
+enabled. Metal's presented timestamps measure the window's output. They
+do not measure input-to-photon latency or physical panel response.
+An additional run lost sustained presentation for two long intervals
+while the game kept updating. The check rejected that incomplete trace.
+
+The [host timer](../apple/Deadline.hpp) waits on the original absolute
+Mach deadlines with minimal timer coalescing. The game still counts
+retraces at 60,000 / 1,001 Hz. Classic keeps its original wait. The
+offscreen display gets a separate timer, while the Mac window continues
+to use CAMetalDisplayLink. Small forward corrections to the display
+target can skip a queued frame just after a repeat. The
+[frame selector](../apple/Pacing.hpp) limits that correction to one game
+tick per callback when the overshoot is under 0.5 ms. It resynchronizes
+after missed refreshes and display mode changes.
+
+For the separate gameplay comparison, 1,263 fixed-step state samples
+matched the previous release across `6_1`, `6_2` and `1_1`, including two
+restores per stage. This covered position, health, weapon, ammo, soldiers,
+spawns and objectives. The 1× comparison against GX matched 1,200 copies.
+
+At 3× we compared GPU frame hashes on the same seeded D-Day route against
+the previous runtime. With the opening fade following real retraces,
+one of the first 967 copies differed by one green-channel level at 14
+pixels. The previous build alone produced both variants in repeat tests.
+Other runs varied during the opening fade as well. In a private comparison
+with both the scene and the fade advancing one tick per update, all 805
+overlapping copies matched. The shipping app still advances the fade by
+elapsed retraces.
+
+Earlier tests under load showed some long pauses in both the game and
+an independent timer process. The 394 ms offscreen gap included a 382 ms
+interval between game updates. That trace did not identify a specific
+process. The window tests cover this route on this machine. They cannot
+guarantee every deadline under load or during other missions.
+
 ## Measured on Apple M1
 
 On a 16 GB M1 running macOS 26.7.3, Enhanced averaged **59.26 distinct
@@ -157,6 +217,20 @@ during synthetic mouse turns matched 900 copies at 3× and 1,500 copies at
 
 ## Repeat the checks
 
+For a real 60 Hz window, run `python3 scripts/window_check.py` after
+building. Leave the window visible and avoid other input for a little
+over three minutes. The test launches a temporary copy of the native
+app with separate preferences, a disposable card and mouse capture off.
+It fills all six session slots and uses the same forward and fire inputs
+as the offscreen test. The check reads Metal presented handlers in
+submission order, counts zero presentation timestamps as drops and fails
+if any handler is missing, a refresh or game frame is skipped, or an update
+combines multiple ticks. It allows the expected 59.94-to-60 Hz repeats.
+To review the results again, run
+`python3 scripts/window_check.py --read .build/window/presented.log`.
+
+### Offscreen checks
+
 After [building](../README.md#build-and-play), run one process at a time.
 Give each Omaha run a little over three minutes and keep the Mac awake.
 
@@ -222,7 +296,7 @@ counts as a fresh submission. Repeat counts include expected repeats at
 submissions. CPU and GPU costs average the runtime's one-second reports.
 
 F9 counts nonblank framebuffer latches. A high F9 value alone cannot tell
-you how evenly those frames reached the display worker. These tests measure
+you how evenly those frames reached the display worker. The headless tests measure
 offscreen Metal submissions with audio output disabled. They cannot establish
 physical scanout, input latency, or identical AI and weapon outcomes under
 different sequences of missed deadlines. Random seeds and background load
