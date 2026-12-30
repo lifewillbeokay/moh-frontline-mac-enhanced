@@ -46,8 +46,10 @@ INPUT = r"""
                 };
                 if (played == 210) switch (paused) {
                     case 5: click(320,344); break; // Settings
-                    case 10: press(NATIVE_ACTION_MENU_A); break;
-                    case 15: press(NATIVE_ACTION_MENU_DOWN); break;
+                    // Repeated Left also moves the hidden profiler up past its first bin.
+                    case 7: case 9: case 11: case 13: press(NATIVE_ACTION_MENU_LEFT); break;
+                    case 15: press(NATIVE_ACTION_MENU_A); break;
+                    case 17: press(NATIVE_ACTION_MENU_DOWN); break;
                     case 20: press(NATIVE_ACTION_MENU_LEFT); break;
                     case 25: click(404,216); break;
                     case 30: click(290,288); break; // Controller
@@ -168,6 +170,7 @@ def validate(log, case):
     expected = [
         "[test] level 0 6 2",
         "[menu] 0 0 sub=0",
+        *(f"[menu] 1 0 sub={flag}" for flag in (0, 1, 0, 1, 0, 1)),
         "[menu] 2 4 sub=1 volumes=0.833,0.833 stick=105,105,95,1,1",
         "[test] settings requested",
         "[menu] 5 0",

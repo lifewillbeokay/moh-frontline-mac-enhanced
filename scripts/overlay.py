@@ -34,6 +34,24 @@ def generate():
             text = (BASE / path).read_text()
         files[path] = replace_once(text, before, after)
 
+    # The hidden profiler shares Left with menu navigation in both profiles.
+    edit(
+        "FrontlineDecompiled/src/game/debug_prof.cpp",
+        """        // Up to the parent (reads before the array at the top, as the original).
+        int parent = g_ProfileBins.m_bins[g_ProfileBinTOP].m_parent;
+        if (parent != -1) {
+            g_ProfileBinTOP = parent;
+        } else {
+            g_ProfileBinTOP = -1;
+        }""",
+        """        // At the root (-1), further Left presses must stay at the root.
+        if (g_ProfileBinTOP >= 0 && g_ProfileBinTOP < PROFBIN_NUM) {
+            g_ProfileBinTOP = g_ProfileBins.m_bins[g_ProfileBinTOP].m_parent;
+        } else {
+            g_ProfileBinTOP = -1;
+        }""",
+    )
+
     # Separate the two framebuffer options from the runtime's gameplay preset.
     # The headless runner uses the same getters as the Swift app.
     settings = "platform/src/settings.cpp"

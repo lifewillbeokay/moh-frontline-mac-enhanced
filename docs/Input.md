@@ -80,11 +80,15 @@ A crouch forced by a script is left alone until you use the crouch control.
 
 ## In-mission changes and saves
 
-**Subtitles** changes optional dialogue from the next subtitle cue.
-Required text stays visible. Sound effects and music use the game’s
-seven volume steps. These options and the crosshair belong to the
-campaign profile. Use the game’s usual save flow to keep them on the
-card. Changing a setting in Pause does not write a save.
+**Subtitles** controls optional captions starting with the next line.
+Required captions stay visible. Some lines have no text in the selected
+language. For example, the captain’s opening orders in *Into the Breach*
+have no English caption on the US GameCube disc.
+
+Sound effects and music use the game’s seven volume steps. These options
+and the crosshair belong to the campaign profile. Use the game’s usual
+save flow to keep them on the card. Changing a setting in Pause does not
+write a save.
 
 **Load Last Save** reads the slot that Frontline’s preferences select
 on Memory Card A. A single imported US profile also works without a
@@ -150,7 +154,9 @@ and resumes. It reads the game's script selections and verifies that the
 resume click did not fire a shot. This exercises the native pointer bridge.
 
 The Enhanced mission check starts in the D-Day bunker stage (`6_2`)
-with a temporary card. It exercises nested navigation, live audio levels, subtitles,
+with a temporary card. It presses Left four times on Subtitles and
+checks each toggle. This also exercises the hidden profiler’s handling
+of Left at the root. The test covers nested navigation, live audio levels,
 controller tuning, the Mac settings request, confirmation cancellation,
 retry and load. It checks the returned level and difficulty and compares
 every card file before and after each run. Failure cases must allow
