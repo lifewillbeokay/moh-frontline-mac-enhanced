@@ -10,15 +10,59 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import input_check
 import menu_check
+import mission_check
 
 CHECK = r"""
 #include "Controls.hpp"
 #include "PointerInbox.hpp"
+#include "Stick.hpp"
+#include <cstring>
 #include <cassert>
 #include <limits>
 using namespace pointer;
 
+static void checkStick() {
+    stick::Tuning pad;
+    for (int x = -128; x <= 127; ++x) {
+        for (int y = -128; y <= 127; ++y) {
+            for (int mode = 0; mode < 3; ++mode) {
+                const float orig[] = {y * .00035f, -x * .00035f};
+                float output[] = {orig[0], orig[1]};
+                pad.apply(mode != 0, mode == 2, x, y, output[0], output[1]);
+                assert(!std::memcmp(orig, output, sizeof(orig)));
+            }
+        }
+    }
+    pad.set(stick::Look, 200);
+    pad.set(stick::Aim, 50);
+    pad.set(stick::Scope, 25);
+    pad.set(stick::Invert, 1);
+    auto check = [&](bool zoom, bool scope, int x, int y, float scale) {
+        float pitch = 3, yaw = -4;
+        pad.apply(zoom, scope, x, y, pitch, yaw);
+        assert(std::abs(pitch + 3 * scale) < .00001f);
+        assert(std::abs(yaw + 4 * scale) < .00001f);
+    };
+    check(false, false, 5, 5, 2);
+    check(true, false, 5, 5, .5f);
+    check(true, true, 5, 5, .25f);
+    pad.set(stick::DeadZone, 20);
+    check(false, false, 0, 0, 0);
+    check(false, false, 15, 20, 0);
+    const float r = 50.0f / 127;
+    check(false, false, 30, 40, 2 * (r - .2f) / (.8f * r));
+    check(false, false, 127, 0, 2);
+    check(false, false, -128, -128, 2);
+    pad.set(stick::DeadZone, 1000);
+    pad.set(stick::Look, -1);
+    pad.set(stick::Aim, 301);
+    assert(pad.get(stick::DeadZone) == 40);
+    assert(pad.get(stick::Look) == 25 && pad.get(stick::Aim) == 300);
+    assert(pad.get(-1) == 0 && pad.get(stick::Count) == 0);
+}
+
 int main() {
+    checkStick();
     struct Turn { float yaw, pitch, pitchMin, pitchMax; } t;
     assert(!controls::turn(1,0,0,0,t));
     assert(!controls::turn(1,0,NAN,0,t));
@@ -107,6 +151,8 @@ class InteractionTests(unittest.TestCase):
         for check in (
             input_check.gameplay,
             menu_check.validate,
+            lambda s: mission_check.validate(s, "valid"),
+            lambda s: mission_check.validate(s, "missing"),
             lambda s: input_check.latency(s, True),
         ):
             with self.assertRaises(ValueError):

@@ -13,7 +13,10 @@ python3 scripts/check_tree.py
 ```
 
 The standalone tests use synthetic data. They compile the Swift picture and
-FPS logic, C++ mouse multipliers, viewport calculations and frame selection.
+FPS logic, C++ mouse and stick multipliers, viewport calculations and frame
+selection. The stick test checks all 65,536 signed axis pairs in ordinary,
+aimed and scoped views for bitwise identity at defaults. It also checks
+dead zone boundaries, inversion, independent gains and full travel.
 One extra test uses the local build to exercise the camera and scope code. The suite also
 checks rejected disc versions, corrupted
 prepared copies, unexpected changes in upstream source, misleading replay
