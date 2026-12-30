@@ -15,9 +15,8 @@ def build(directory, names, transform, mac=ROOT / "mac"):
     module = directory / "review.so"
     link[link.index("-o") + 1] = str(module)
     for name in names:
-        cmd = shlex.split(
-            next(c for c in commands if c.endswith("/src/game/" + name + ".cpp"))
-        )
+        unit = name if "/" in name else "game/" + name + ".cpp"
+        cmd = shlex.split(next(c for c in commands if c.endswith("/src/" + unit)))
         original = Path(cmd[-1])
         probe = directory / original.name
         probe.write_text(transform(name, original.read_text()))

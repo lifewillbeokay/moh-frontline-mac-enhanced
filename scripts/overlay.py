@@ -4,6 +4,7 @@ import filecmp
 import shutil
 from pathlib import Path
 
+from audio import integrate_audio
 from bodies import integrate_bodies
 from companions import integrate_companions
 from enhancements import integrate_enhancements
@@ -309,6 +310,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     integrate_interaction(edit, files, ROOT)
     integrate_mission(edit, files, ROOT)
     integrate_states(edit, files, ROOT)
+    integrate_audio(edit, files, ROOT)
     integrate_rumble(edit, files, ROOT)
     integrate_particles(edit, files, ROOT)
     return files

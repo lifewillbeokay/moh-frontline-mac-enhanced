@@ -19,9 +19,9 @@ disc image**. The repository contains no game data or ready-to-play app.
   and lights the scene using the game’s original vertex lighting. It also
   draws smoke, spray and other particles at full resolution with the original
   emission rates. The game clock stays at 59.94 Hz even on a 120 Hz display.
-- **[Audio fixes](docs/Validation.md#enhanced-mixer).** Enhanced corrects
-  distorted samples during loud transitions and mixes the rear channel into
-  both speakers when the game is set to Surround.
+- **[Audio fixes](docs/Validation.md#enhanced-mixer).** Enhanced limits loud
+  peaks, prevents short audio loops during hitches and corrects distortion
+  when resampling. Surround mixes the rear channel into both speakers.
 - **[Mouse and crouch controls](docs/Input.md).** Click through the campaign
   menus, see mouse turns sooner, tune aim and scope speeds separately and
   choose **Hold** or **Toggle** for crouch.
