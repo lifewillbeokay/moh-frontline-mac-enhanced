@@ -90,7 +90,7 @@ caches geometry and transforms it on the GPU. We enable it independently
 of the gameplay preset. The world, props, characters and weapon can all
 use it. Unsupported draws fall back to GX. Both corrected lighting and
 per-pixel lighting stay off. The game retains per-vertex lighting, the
-original draw distance and the original particle path.
+original draw distance and the original particle emission rates.
 
 The host gives the main drawing thread interactive priority when accelerated.
 The [display worker](../apple/Pacing.hpp) estimates how far ahead the display
@@ -99,6 +99,61 @@ already queued texture on the same ordered Metal queue. It only does this
 during play and requires a different nonblank framebuffer with a valid GPU
 texture. It never advances the video clock or generates intermediate motion.
 The display worker reads the video state and changes only its local copy.
+
+## Particle acceleration
+
+**Accelerate geometry with Metal** also draws particle systems. Inspired by
+[Chocoguy’s emitter renderer](https://github.com/chocoguy/FrontlineRewritten/blob/b1735aac11c74d2c3dd8d168ba01b68e9b31ca69/game/render/ParticleSystem.cpp#L843-L857),
+we upload the live particles of each emitter together. Without MSAA
+each emitter takes a single draw. With 4× MSAA, each emission retains its
+original draw boundary to preserve rounding along shared edges. The game still
+chooses their order and lifetime, halves the rate on single-player D-Day,
+and applies its distance fade. The CPU advances the original seed by eleven
+draws per particle. It calculates sine and cosine for spinning particles
+to keep the same rounding. The [Metal shader](../apple/ParticleShader.hpp)
+reconstructs position, velocity, size, color and the four corners, including
+the pending mouse turn. It draws into the full-resolution scene using the
+existing texture, fog, depth, blending and multisample settings.
+
+Each draw gets fresh data from the current frame. Loading a snapshot
+regenerates the particles from game memory. Classic, disabled acceleration,
+unsupported GX state and pending pipeline compilation use the original loop.
+
+The [synthetic Metal test](../tests/test_particles.py) runs the same corner
+function on 16,384 spinning and stationary particles. It compares all 65,536
+positions and RGBA values exactly with independent CPU calculations. For
+the in-game comparison, the original loop draws the main picture while the
+new path draws the second picture from the same game state. Only the
+original loop updates the counter and seed during this check.
+
+### D-Day measurements with six slots populated
+
+On the same 16 GB M1, we replayed the 135-second window at 3×, 16:10,
+MSAA off, 60 Hz offscreen. All runs used the campaign script with temporary
+cards. CPU times in the table cover just the particle pass, averaged over
+the runtime's one-second reports. Distinct fps counts fresh frames.
+
+| Build | Distinct fps | Worst gap | Particle CPU | Particle draws/frame |
+|---|---:|---:|---:|---:|
+| Previous recorded baseline (4844ad4) | 59.48 | 123 ms | 1.98 ms | 252 |
+| Enhanced with GPU particles | 58.56 | 394 ms | 0.17 ms | 11 |
+| Same build with CPU particles | 55.89 | 2,110 ms | 2.08 ms | 254 |
+
+The new path advanced 8,091 ticks in 8,091 retraces, recorded three
+player shots and confirmed movement on foot. The median interval was
+16.65 ms and the 99th percentile was 31.89 ms. Background load increased
+during the CPU control. A new run of 4844ad4 had no scene update in
+the final 0.94 s of the window. The benchmark rejected that run. These timing
+runs show less CPU work in the particle pass, with substantial variation
+in frame delivery. We cannot attribute the full fps difference to particles
+or guarantee a locked 60 fps.
+
+The fixed-step comparison across 6_1, 6_2 and 1_1 matched the pre-change
+position, health, weapon, ammo, soldier counts, spawns and objective flags
+in all 1,263 sampled rows, including replays. Each stage passed two restores.
+The D-Day picture check matched 1,200 copies at 1×. Isolating particles
+during synthetic mouse turns matched 900 copies at 3× and 1,500 copies at
+2× with 4× MSAA. These checks cover the sampled scenes.
 
 ## Repeat the checks
 
@@ -110,6 +165,10 @@ python3 -m unittest discover -s tests -v
 python3 scripts/benchmark.py --renderer gx
 python3 scripts/benchmark.py --renderer metal
 python3 scripts/benchmark.py --scene parity
+python3 scripts/particle_check.py --scale 3
+python3 scripts/particle_check.py --scale 2 --msaa
+python3 scripts/benchmark.py --states --cpu-particles
+python3 scripts/benchmark.py --states
 python3 scripts/benchmark.py --scene bunker --hz 120
 ```
 
@@ -130,10 +189,18 @@ Frame replay and high-refresh motion interpolation stay off at both rates.
   and attempts to fire at five points during the landing. The check requires
   movement on foot and a real player shot. The same inputs run with both
   renderers. Window boundaries are elapsed seconds since starting the runner.
+  Use `--states` to fill the quick save and five slots before measurement.
+  Add `--cpu-particles` to keep Metal meshes and use the old particle loop.
 - **Parity** runs both renderers on the same scene at 1× and compares frame
-  copies with native draws. It reports the last complete group of 300 and
+  copies with native draws. The log must confirm that the GPU particle
+  path ran in comparison mode. It reports the last complete group of 300 and
   rejects any reported pixel mismatch, including one after that group. This
   run waits for readback, so it is excluded from performance results.
+- **Particle check** isolates particles by using the same GX meshes in both
+  images. It injects alternating horizontal and vertical mouse movements on
+  Omaha Beach with 16× filtering and checks that at least 300 emitter draws
+  received the preview turn. It requires at least 300 identical frame copies
+  at the requested scale and sample count.
 - **Bunker** selects `6_2` in the headless runner just before loading.
   This isolates a second environment. It does not recreate health and
   ammunition carried over from a completed first stage. An optional

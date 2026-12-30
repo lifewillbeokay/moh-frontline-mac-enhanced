@@ -142,6 +142,8 @@ def analyze(trace, renderer, scene, hz, fixture=False):
     if metal and not re.search(r"\[perf\] native: [1-9]\d* draws", trace):
         raise ValueError("No native geometry drawn")
     if parity:
+        if not re.search(r"^\[particles\] Metal instances=[1-9]\d* compare=1$", trace, re.M):
+            raise ValueError("GPU particles were not checked against GX")
         totals = COMPARE.findall(trace)
         if (
             not totals
@@ -228,6 +230,8 @@ def run(args, path):
             FRONTLINE_OFFSCREEN_SIZE="2560x1600",
             FRONTLINE_RENDERER="modern" if args.renderer == "metal" else "gx",
         )
+        if args.cpu_particles:
+            env["FRONTLINE_PARTICLES"] = "direct"
         if args.scene == "bunker":
             env["FE_SECOND_STAGE"] = "1"
         if args.scene == "parity":
@@ -261,7 +265,11 @@ def main():
         "--read", type=Path, help="Analyze a previous log instead of launching"
     )
     p.add_argument("--states", action="store_true", help="Fill all six slots on D-Day")
+    p.add_argument("--cpu-particles", action="store_true",
+                   help="Use the original GX particle loop alongside Metal meshes")
     args = p.parse_args()
+    if args.cpu_particles and (args.scene == "parity" or args.renderer != "metal"):
+        p.error("--cpu-particles is a Metal performance control only")
     if args.states and args.scene != "omaha":
         p.error("--states requires the Omaha route")
     if args.scene == "parity" and args.renderer != "metal":
@@ -269,6 +277,8 @@ def main():
     label = f"{args.scene}-{args.renderer}-{args.hz}" + ("-card" if args.save else "")
     if args.states:
         label += "-states"
+    if args.cpu_particles:
+        label += "-cpu-particles"
     path = args.read or OUT / (label + ".log")
     try:
         if not args.read:
@@ -281,6 +291,10 @@ def main():
             args.hz,
             args.save is not None,
         )
+        if args.scene == "omaha" and args.renderer == "metal" and not args.read:
+            used_gpu = "[particles] Metal instances=" in trace
+            if used_gpu == args.cpu_particles:
+                raise ValueError("Unexpected particle path")
         if args.states:
             summary["snapshot_bytes"] = check_slots(trace)
     except (ValueError, OSError, subprocess.SubprocessError) as error:

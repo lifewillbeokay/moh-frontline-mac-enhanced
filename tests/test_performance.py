@@ -9,6 +9,7 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "scripts"))
 from benchmark import NTSC, analyze, copy_fixture, measure
+from particle_check import validate as check_turn
 
 
 def synthetic(rate, *, skip=None, speed=1):
@@ -68,6 +69,7 @@ class PerformanceTests(unittest.TestCase):
 [check] classic=1 scale=1 aa=1 frame=720x448 visible=10 playing=1
 [check] classic=1 scale=1 aa=1 frame=720x448 visible=20 playing=1
 [perf] native: 5 draws
+[particles] Metal instances=12 compare=1
 [nativeverify] 300 frame copies compared, 0 differed
 """
         self.assertEqual(
@@ -78,12 +80,31 @@ class PerformanceTests(unittest.TestCase):
         analyze("[bench] profile load=1\n" + trace, "metal", "parity", 60, True)
         for broken in [
             trace.replace("5 draws", "0 draws"),
+            trace.replace("instances=12", "instances=0"),
+            trace.replace("compare=1", "compare=0"),
             trace.replace("0 differed", "1 differed"),
             trace + "[nativeverify] copy 301: 1 pixel",
             trace.replace("replay=0", "replay=1"),
         ]:
             with self.assertRaises(ValueError):
                 analyze(broken, "metal", "parity", 60)
+
+    def test_particle_turn_needs_movement_and_exact_picture(self):
+        trace = """[check] opened 6_2
+[particles] turned 300 emitters
+[check] classic=1 scale=3 aa=1 frame=2160x1344 visible=710 playing=1
+[nativeverify] 600 frame copies compared, 0 differed
+"""
+        self.assertEqual(check_turn(trace, 3, 1), 600)
+        for problem in (
+            trace.replace("turned", "idle"),
+            trace.replace("aa=1", "aa=4"),
+            trace.replace("600 frame", "100 frame"),
+            trace.replace("0 differed", "1 differed"),
+            trace + "[nativeverify] copy 611: 1 pixel",
+        ):
+            with self.assertRaises(ValueError):
+                check_turn(problem, 3, 1)
 
     def test_card_copy_is_private_and_header_checked(self):
         with tempfile.TemporaryDirectory() as tmp:
