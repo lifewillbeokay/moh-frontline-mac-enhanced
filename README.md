@@ -20,8 +20,8 @@ Full campaign progression and save compatibility still need verification.
 | Anisotropic filtering | Original by default, 2×, 4×, 8× or 16× | Original |
 | Enemy fire in the campaign | Checks for clipped muzzles and hits exactly on a wall | Original collision rules |
 | Edge smoothing | Optional 4× MSAA, off by default | Off |
-| Mouse | Look speed, invert Y, separate aim and scope sliders | Look speed and invert Y |
-| Controls | Rebind keys and controller buttons | Rebind keys and controller buttons |
+| Mouse | [Low-latency look and clickable menus](docs/Input.md), aim and scope sliders, look speed and invert Y | Look speed and invert Y |
+| Controls | Hold or toggle crouch, rebind keys and controller buttons | Toggle crouch, rebind keys and controller buttons |
 | Performance | F9 for FPS and average frame interval | Same |
 | Saves | Enhanced slot A | Separate Classic slot A |
 
@@ -127,7 +127,15 @@ for frame pacing, clock accuracy and limits of the measurements.
 
 Press **F1** to edit keyboard, mouse or controller bindings. Press **F9**
 to show or hide FPS and frame time. On a Mac keyboard you may need to
-hold **Fn**. Tap crouch once to crouch and again to stand.
+hold **Fn**. In Enhanced, open **Keyboard & Mouse** to change **Crouch**
+from **Toggle** to **Hold** for the campaign. Low-latency mouse look is on
+by default. Both changes take effect immediately.
+
+In Enhanced, point at a desk object or a mission, difficulty, controller
+or pause choice and left-click to select it. Right-click sends the game's
+Back button. The wheel moves the selection. Use the keyboard or a controller
+for other screens, including file selection and name entry.
+See [mouse behavior and measured response times](docs/Input.md).
 
 | Action | Default |
 |---|---|

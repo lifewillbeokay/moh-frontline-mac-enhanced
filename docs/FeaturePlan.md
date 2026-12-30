@@ -22,7 +22,7 @@ uses neither its Windows executable nor its graphics backend.
 |---|---|---|---|
 | Display | 3× default, 1–4×, 4× MSAA, 16× filtering, bicubic artwork | Window or custom height, up to 8× MSAA and 16× filtering | 3× default, 1–4×, optional 4× MSAA and up to 16× filtering. Classic stays at 1× |
 | Framing | Wider campaign, menus and split screen at 4:3 | Wide view, configurable HUD placement and scope masking | [Three wide presets](Widescreen.md) and two HUD layouts. Classic stays at 4:3 |
-| Controls | F1, rebinding, crouch choices and contextual prompts | Separate aim and scope, lean choices, point-and-click menus | F1 controls, rebinding and two Enhanced mouse multipliers |
+| Controls | F1, rebinding, crouch choices and contextual prompts | Separate aim and scope, lean choices, point-and-click menus | F1 controls, rebinding, mouse preview, [menu navigation and crouch choices](Input.md) |
 | Timing | F9, performance settings and scene benchmarks | Smooth camera and object motion between game updates | F9, [Metal geometry and frame pacing checks](Performance.md), original 59.94 Hz clock |
 | Saves | Separate cards, backups, F5/F8 and five slots | GameCube saves compatible with Dolphin | Separate GCI directories. Save round-trip still needs a test |
 | Regression checks | Repeatable campaign inputs and scene measurements | Recorded routes, game-state fingerprints, comparisons with Dolphin | Metal boot tests and an opening mission replay |
@@ -47,8 +47,8 @@ uses neither its Windows executable nor its graphics backend.
    scope mask. Check the mask with a sniper rifle and binoculars during play.
 4. **Menus can use Frontline's own key artwork.** Kyle derives key prompts
    from the [name-entry keyboard on the disc](https://github.com/kyleckroeger/moh-frontline-pc/blob/bc840d858ae5009ac2bca0ace0eee7ce02a88a10/docs/SETTINGS.md#keyboard-and-mouse).
-   Check remapped prompts and hit testing at every aspect ratio before
-   adding pointer navigation to the game's menus.
+   Check remapped prompts and extend pointer navigation beyond the campaign
+   route. File management and name entry still use the original controls.
 5. **A gameplay comparison can catch invisible regressions.** Kyle's
    [golden runs and parity checks](https://github.com/kyleckroeger/moh-frontline-pc/blob/bc840d858ae5009ac2bca0ace0eee7ce02a88a10/docs/TESTING.md#golden-fingerprints)
    compare game state. Start with mission flags, ammo and player positions
@@ -68,8 +68,8 @@ uses neither its Windows executable nor its graphics backend.
   zoom, briefings, cutscenes and split screen in later missions.
   Compare Original and 16× anisotropic filtering on sand and roads.
   Check menu artwork and the HUD for unintended changes.
-- **Consider further conveniences.** Prioritize hold or toggle crouch,
-  save backups and game-state comparison before quick saves or high refresh.
+- **Consider further conveniences.** Prioritize save backups and broader
+  game-state comparisons before quick saves or high refresh.
   Kyle also supports solo visits to the eight multiplayer maps, optional
   film looks and camera blur. Those features can wait.
 
