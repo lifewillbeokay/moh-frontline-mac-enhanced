@@ -160,8 +160,14 @@ static void interfaceTest() {
     assert(!FEBodyValid(&actor,pos,2,15,0,false,false,false,true));
     assert(!FEBodyValid(&actor,pos,2,15,0,true,false,false,false));
     assert(FEBodyValid(&actor,pos,2,15,0,true,false,false,true));
-    assert(!FEBodyBegin(&actor,pos,1,5,6)); // too late
-    assert(FEBodyBegin(&actor,pos,2,2,6));
+    assert(!FEBodyBegin(&actor,pos,1,-0.01f,6));
+    assert(!FEBodyBegin(&actor,pos,1,0,0));
+    assert(!FEBodyBegin(&actor,pos,1,NAN,6));
+    assert(!FEBodyBegin(&actor,pos,1,1,INFINITY));
+    assert(!FEBodyBegin(&actor,pos,1,3.01f,6)); // already transparent
+    // Into the Breach: the enemy leaves view before the old 15% delay.
+    assert(FEBodyBegin(&actor,pos,2,0.1f,6));
+    assert(f::recording && !FEBodyOpaque()); // sampling alone cannot hold the fade
     int packets[3];
     FEBodyTag(packets);
     FEBodyPart(2);

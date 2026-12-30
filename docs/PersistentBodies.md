@@ -19,8 +19,11 @@ controls loot and the number of enemies that can spawn.
   The farthest offscreen copy makes room when needed. All visible copies
   are protected, including those beyond the draw budget. When the cache
   has no safe victim, a new death uses the original fade.
-- **Exceptions.** The renderer needs two complete, settled draws before
-  transparency starts. A death entirely off camera, an incomplete model,
+- **Capture.** The renderer checks for a settled pose as soon as
+  the enemy’s removal timer starts. Two complete, matching draws on
+  consecutive updates are enough. After that, you can look away.
+- **Exceptions.** If the enemy is already fading when first seen, the
+  original fade continues. A death entirely off camera, an incomplete model,
   a falling or attached actor, or a missing floor contact can leave no
   copy. Scripted replacements and allied deaths keep the original behavior.
   In particular this option does not populate Omaha Beach with fallen GIs.
@@ -99,6 +102,33 @@ and check actual draw counts. Zero measures the observer with replay
 suppressed. Use `--modes off on` for separate real-time runs with the normal
 movement script and natural copy counts. Use `--modes sweep off` to reverse
 the order of the stress test and its control.
+
+## Bunker regression
+
+The renderer used to ignore the first 15% of the removal timer. In a
+private *Into the Breach* replay the first enemy stayed in view for
+11 updates after the timer began. The test camera turned away and
+returned on update 220, about 3.7 seconds later. By then the original
+model was fading. The old build missed the pose even though it was
+already stable before the turn.
+
+Starting the comparison immediately let the renderer reserve the pose
+on update 6, counting from zero. It drew the copy after scene removal.
+The full-body check still rejected the first moving samples. With a
+fixed seed and timestep, the two builds matched over 2,200 updates and
+11 gameplay events. In a 720 × 448 frame after cleanup, 15,780 pixels
+changed inside the body region and none outside. A separate *Seaside
+Stowaway* replay retained five enemies and matched 3,500 updates and
+40 events. These comparisons cover the state and events listed below.
+
+Two pairs of normal-clock bunker replays used a 60 Hz offscreen display,
+3× Metal, 16:10, 16× filtering and no MSAA. We reversed build order in
+the second pair. From seconds 26–47, covering capture and cleanup, the
+previous build delivered 59.95 and 59.52 distinct FPS. The updated build
+delivered 59.90 and 59.52. The updated runs each advanced 1,258 game
+ticks in 1,258 retraces. Both builds had occasional stalls. The longest
+interval in those windows was 113 ms on the updated build, after cleanup.
+These measurements do not establish a locked frame rate.
 
 ## Local results
 
