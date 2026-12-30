@@ -29,6 +29,8 @@ struct Picture: Equatable {
     let samples: Int
     let aspect: CampaignAspect
     let centeredHUD: Bool
+    static let filters = [1, 2, 4, 8, 16]
+    let anisotropy: Int
     let metalMeshes: Bool
     let persistentBodies: Bool
     var lines: Int { scale * 480 }
@@ -36,7 +38,8 @@ struct Picture: Equatable {
 
     init(classic: Bool, requested: Int, antialias: Bool,
          aspect: CampaignAspect = .original, centerHUD: Bool = false,
-         accelerate: Bool = true, bodies: Bool = false) {
+         accelerate: Bool = true, filter: Int = 1, bodies: Bool = false) {
+        anisotropy = !classic && Self.filters.contains(filter) ? filter : 1
         metalMeshes = !classic && accelerate
         persistentBodies = metalMeshes && bodies
         self.aspect = classic ? .original : aspect

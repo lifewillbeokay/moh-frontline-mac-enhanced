@@ -6,8 +6,8 @@
 
 Play the campaign in its original framing or see more of Omaha Beach in
 **16:10, 16:9 or 21:9**. Both apps use the Apple runtime's Classic gameplay
-mode. This build is experimental. Testing covers the opening of D-Day
-and a controlled Seaside Stowaway route.
+mode. Enhanced also checks for enemy guns clipping through solid cover.
+This build is experimental. Tests cover parts of D-Day and Seaside Stowaway.
 Full campaign progression and save compatibility still need verification.
 
 | | Frontline Enhanced | Frontline Classic |
@@ -17,6 +17,8 @@ Full campaign progression and save compatibility still need verification.
 | Compass, health and ammo | Screen edges or original center area | Original placement |
 | Geometry | GPU transforms and original vertex lighting by default | Original GX path |
 | [Persistent bodies](docs/PersistentBodies.md) | Optional for campaign enemies with Metal geometry, off by default | Original fades |
+| Anisotropic filtering | Original by default, 2×, 4×, 8× or 16× | Original |
+| Enemy fire in the campaign | Checks for clipped muzzles and hits exactly on a wall | Original collision rules |
 | Edge smoothing | Optional 4× MSAA, off by default | Off |
 | Mouse | Look speed, invert Y, separate aim and scope sliders | Look speed and invert Y |
 | Controls | Rebind keys and controller buttons | Rebind keys and controller buttons |
@@ -51,6 +53,21 @@ open directly from Finder.
 Run `./scripts/build.sh` without a path to rebuild using the prepared files.
 If the build runs low on memory, use `JOBS=2 ./scripts/build.sh`. To prepare
 another image, supply its path again.
+
+## Texture filtering and cover
+
+In **Display**, set **Anisotropic filtering** to **16×** before pressing
+**Play**. Look along a road or across the sand to compare distant detail.
+The launcher remembers the setting. Choose **Original** to switch it off.
+Filtering applies to 3D textures that use linear sampling. Menus, movies
+and the HUD keep their original filtering.
+
+Enhanced automatically checks the space between an enemy soldier and the
+tip of a held gun. If the gun extends through solid cover, the shot starts
+on the shooter's side so the game can register the impact. A shot that
+lands exactly on a wall also gets a collision check. Materials the game
+allows bullets to pass through retain that behavior. See the
+[test cases and limits](docs/Validation.md#enemy-fire-and-filtering).
 
 ## Persistent bodies
 

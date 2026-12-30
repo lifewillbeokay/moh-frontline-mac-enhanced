@@ -10,6 +10,7 @@ enum Profile {
     static let hudKey = "centerHUD"
     static let bodiesKey = "persistentBodies"
     static let meshKey = "metalMeshes"
+    static let filterKey = "anisotropy"
     static let aaKey = "multisampling"
     static let fpsKey = "showFrameRate"
 
@@ -35,8 +36,10 @@ enum Profile {
                               aspect: CampaignAspect(rawValue: defaults.string(forKey: aspectKey) ?? "") ?? .original,
                               centerHUD: defaults.bool(forKey: hudKey),
                               accelerate: defaults.object(forKey: meshKey) as? Bool ?? true,
+                              filter: defaults.integer(forKey: filterKey),
                               bodies: defaults.bool(forKey: bodiesKey))
         if !classic { updateLook() }
+        EnhancedConfigure(!classic, Int32(picture.anisotropy))
         FrontlineSetGameMode(Int32(FrontlineModeClassic))
         FrontlineSetRenderLines(Int32(picture.lines))
         FrontlineSetMsaa(Int32(picture.samples))
@@ -136,6 +139,7 @@ struct SetupView: View {
     @AppStorage(Profile.hudKey) private var centered = false
     @AppStorage(Profile.bodiesKey) private var bodies = false
     @AppStorage(Profile.meshKey) private var accelerate = true
+    @AppStorage(Profile.filterKey) private var filter = 1
     @AppStorage(Profile.aaKey) private var aa = false
     @AppStorage(Profile.fpsKey) private var fps = false
     @Environment(\.openSettings) private var openSettings
@@ -143,7 +147,7 @@ struct SetupView: View {
 
     private var picture: Picture {
         Picture(classic: Profile.classic, requested: scale, antialias: aa,
-                aspect: aspect, centerHUD: centered, accelerate: accelerate, bodies: bodies)
+                aspect: aspect, centerHUD: centered, accelerate: accelerate, filter: filter, bodies: bodies)
     }
 
     var body: some View {
@@ -195,6 +199,12 @@ struct SetupView: View {
                             .help(accelerate
                                   ? "Keep fallen enemies visible in loaded areas during the campaign."
                                   : "Turn on Metal geometry to keep fallen enemies visible.")
+                        Picker("Anisotropic filtering", selection: $filter) {
+                            ForEach(Picture.filters, id: \.self) { n in
+                                Text(n == 1 ? "Original" : "\(n)×").tag(n)
+                            }
+                        }
+                        .help("Keep distant textures sharp at shallow angles. Original keeps the GameCube filtering.")
                         Toggle("Smooth edges with 4× MSAA", isOn: $aa)
                     }
                     Toggle("Show FPS and frame time", isOn: $fps)

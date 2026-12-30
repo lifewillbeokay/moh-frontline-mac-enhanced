@@ -16,7 +16,7 @@ from pathlib import Path
 
 from benchmark import measure, percentile
 from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER, campaign_inputs
+from smoke import DISC, ROOT, RUNNER, campaign_inputs, validate_filter
 from verify import verify
 
 OUT = ROOT / "body-tests"
@@ -233,7 +233,7 @@ def build_probe(fixed, closeup=False):
     return module
 
 
-def run(module, fixed, mode, seconds, scale, dump, stationary=False):
+def run(module, fixed, mode, seconds, scale, dump, stationary=False, anisotropy=1):
     log = OUT / f"{module.stem}-{mode}-{scale}.log"
     env = {
         k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
@@ -262,6 +262,8 @@ def run(module, fixed, mode, seconds, scale, dump, stationary=False):
             FE_SMOKE="1",
             FE_BENCHMARK="1",
             FE_SECOND_STAGE="1",
+            FE_COVER="1",
+            FE_ANISOTROPY=str(anisotropy),
             FE_BODIES=str(int(mode != "off")),
         )
         if mode == "sweep":
@@ -414,6 +416,7 @@ def main():
     )
     p.add_argument("--seconds", type=int, default=115)
     p.add_argument("--scale", type=int, choices=[1, 3], default=3)
+    p.add_argument("--anisotropy", type=int, choices=(1, 2, 4, 8, 16), default=1)
     p.add_argument(
         "--dump", action="store_true", help="Private visual check only, affects timing"
     )
@@ -442,8 +445,10 @@ def main():
             args.scale,
             args.dump,
             stationary="sweep" in args.modes,
+            anisotropy=args.anisotropy,
         )
         check_run(trace, mode, args.scale)
+        validate_filter(trace, args.anisotropy)
         runs[mode] = trace
         counts = COUNTS.findall(trace)
         print(mode, counts[-1:] or "inactive", len(STATE.findall(trace)), flush=True)

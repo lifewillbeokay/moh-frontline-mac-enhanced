@@ -17,8 +17,21 @@ enum ProfileCheck {
         for classic in [false, true] {
             for metal in [false, true] {
                 let picture = Picture(classic: classic, requested: 3, antialias: false,
-                                      accelerate: metal, bodies: true)
+                                      accelerate: metal, filter: 16, bodies: true)
+                precondition(picture.anisotropy == (classic ? 1 : 16))
                 precondition(picture.persistentBodies == (!classic && metal))
+            }
+        }
+        precondition(defaults.anisotropy == 1)
+        for value in [-2, 0, 1, 2, 3, 4, 8, 16, 32] {
+            for metal in [false, true] {
+                let enhanced = Picture(classic: false, requested: 3, antialias: true,
+                                       accelerate: metal, filter: value)
+                let classic = Picture(classic: true, requested: 3, antialias: true,
+                                      accelerate: metal, filter: value)
+                precondition(enhanced.anisotropy == ([2, 4, 8, 16].contains(value) ? value : 1))
+                precondition(enhanced.metalMeshes == metal && enhanced.samples == 4)
+                precondition(classic.anisotropy == 1 && !classic.metalMeshes)
             }
         }
         precondition(!Picture(classic: false, requested: 3, antialias: false,

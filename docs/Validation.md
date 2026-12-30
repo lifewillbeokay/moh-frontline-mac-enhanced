@@ -72,6 +72,47 @@ mouse directions and some action bits. The Mac overlay moves the synthetic
 mouse commands to a separate range so `@FORWARD` reaches the movement path.
 This change affects the replay driver only.
 
+## Enemy fire and filtering
+
+Build both apps first. The first command links a temporary test module
+with collision probes. The second uses the regular game module. Each
+uses temporary card storage.
+
+```sh
+python3 scripts/cover_check.py
+python3 scripts/smoke.py --metal --aspect 16:10 --scale 3 --cover --anisotropy 16 --campaign
+```
+
+The first test replays Seaside Stowaway at 1× with fixed simulation steps.
+It runs once with the original settings and again with cover checks and
+16× filtering. The probes use a real enemy round's eligibility flag,
+a separate door shape and a virtual muzzle across a solid face found in
+the loaded level. They leave the live shots and level objects alone.
+
+| Probe | Original | Enhanced |
+|---|---|---|
+| Closed door with near face at 0.46 m | Starting at 1.00 m missed | Starting at 0.44 m hit |
+| Door moved aside, below the barrel, marked for pass-through or excluded by the collision table | Clear | Clear, origin unchanged |
+| Virtual muzzle 10 cm beyond a solid level face | Missed | Hit |
+| Segment ending or starting exactly on a triangle | Missed both | Hit both |
+| Segment crossing the triangle | Hit | Hit |
+| Outside the triangle or parallel to it | Missed | Missed |
+
+In one paired run, Enhanced checked 35 live enemy rounds and moved none.
+The clipped muzzle was staged. A natural occurrence of the reported
+door shot and the resulting player damage remain unverified. The fix
+applies to enemy soldiers firing held guns in the campaign. It leaves
+player fire, allies, mounted guns, thrown weapons and multiplayer alone.
+
+The D-Day run reached 2160 × 1344, confirmed movement on foot and
+recorded three player shots. Metal created two 16× world samplers.
+The control run in Seaside created no enhanced samplers. Filtering uses
+the pinned renderer's [sampler and mipmap generation](https://github.com/chocoguy/FrontlineRewritten/blob/5ca3f6afdb80f3cd696253ef735341c981674c01/platform/src/gx/gx_metal.mm#L1138-L1306).
+These checks verify sampler setup. To judge picture quality, compare
+**Original** and **16×** at the same scale, aspect and MSAA setting.
+Look for shimmer along the beach as you move and check lettering in the
+HUD and menus. Measure frame times separately.
+
 ## First local results
 
 The test machine ran macOS 26.7.3 on Apple silicon with Xcode 27.3, CMake

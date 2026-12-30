@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from bodies import integrate_bodies
+from enhancements import integrate_enhancements
 from performance import integrate_performance
 from widescreen import integrate
 
@@ -261,6 +262,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     integrate(edit, files, ROOT)
     integrate_performance(edit, files, ROOT)
     integrate_bodies(edit, files, ROOT)
+    integrate_enhancements(edit, files, ROOT)
     return files
 
 
