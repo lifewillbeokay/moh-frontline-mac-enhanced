@@ -227,3 +227,26 @@ for the rendering details.
 
 Physical devices, full mission progression, save round-trips, split screen
 and console parity all need further testing.
+
+## Enhanced mixer
+
+The Enhanced app uses the interpolation and rear-channel fixes from
+[Chocoguy's earlier mixer](https://github.com/chocoguy/FrontlineRewritten/commit/537d4823e649d480059d1be9c1658f4d5e317478).
+Classic retains the low 32 bits of the interpolation product and its
+two-channel output. Neither path changes the 32 kHz clock, voice positions,
+callbacks, effects or save layout.
+
+Run `python3 -m unittest discover -s tests -p test_mixer.py -v` without
+game data. It compares every fractional position for 49 endpoint pairs
+against an independent weighted sum, including a jump from −31,241 to
+14,751 at fraction 52,640. The old result was −59,836. Enhanced gives
+5,700. The other checks exercise silence, both rear polarities, high mix
+levels and summing before clipping.
+
+A local 18-second probe per case used temporary cards and scripted movement
+and fire. The interpolated samples matched the wide reference in Omaha Beach
+(Stereo and Surround) and Seaside (Stereo), including 1,298 products outside
+the signed 32-bit range. All 240,027 nonzero rear samples on Omaha Beach
+went to both channels at −3 dB each. Both Stereo runs had silent rear buses.
+These are internal sample checks. Listening on speakers remains a separate
+test.
