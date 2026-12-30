@@ -38,6 +38,7 @@ int main(int argc, char** argv) {
     }""",
     )
     integrate_filter(edit)
+    integrate_mixer(edit, files, root)
     integrate_cover(edit, files, root)
 
 
@@ -159,4 +160,33 @@ static bool CoverRound(ISceneNode* node) {
     const bool endpoint = (a == 0.f || b == 0.f) && (collision.m_flags & CLSN_FLAG_NEAREST) &&
                           (CoverRound(collision.m_pNode0) || CoverRound(collision.m_pNode1));
     if (cover::visitPlane(a, b, endpoint)) {{""",
+    )
+
+
+def integrate_mixer(edit, files, root):
+    # EnhancedMissionEnabled is the app's immutable Enhanced profile flag,
+    # independent of the user's renderer or whether a mission is in progress.
+    files["platform/src/Mixer.hpp"] = (root / "apple/Mixer.hpp").read_text()
+    audio = "platform/src/audio.cpp"
+    edit(
+        audio,
+        '#include "audio_out.h"',
+        '#include "audio_out.h"\n#include "Mixer.hpp"\nextern "C" bool EnhancedMissionEnabled();',
+    )
+    edit(
+        audio,
+        "void MixVoice(AXPB& pb) {",
+        "void MixVoice(AXPB& pb) {\n    const bool enhanced = EnhancedMissionEnabled();",
+    )
+    edit(
+        audio,
+        "s0 + (((s1 - s0) * (s32)frac) >> 16)",
+        "mixer::interpolate(s0, s1, frac, enhanced)",
+    )
+    edit(
+        audio,
+        "    s16 frames[kFrameSamples][2];",
+        """    if (EnhancedMissionEnabled())
+        mixer::downmix(g_bus[kMain][0], g_bus[kMain][1], g_bus[kMain][2], kFrameSamples);
+    s16 frames[kFrameSamples][2];""",
     )
