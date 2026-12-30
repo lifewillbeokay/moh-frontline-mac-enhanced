@@ -40,12 +40,14 @@ inline bool slots() { return page == SaveList || page == LoadList; }
 inline bool confirming() { return page == Restart || page == Load || page == Quit || page == Overwrite || page == Recall; }
 inline int count() {
     if (page == Main) return 6;
+    if (page == Controller) return 8;
     if (page == States) return 3;
     if (options() || slots()) return 7;
     return confirming() ? 2 : 1;
 }
 inline int spacing() {
     if (page == Main) return theObjectiveList.m_count > 5 ? 22 : 26;
+    if (page == Controller) return 31;
     return options() || slots() ? 35 : 34;
 }
 inline int top() {
@@ -87,7 +89,7 @@ inline void back() {
 }
 
 inline bool adjustable(int i) {
-    return (page == Controller && i < 5) || (page == Settings && i < 4);
+    return (page == Controller && i < 6) || (page == Settings && i < 4);
 }
 
 inline void adjust(int direction) {
@@ -95,6 +97,7 @@ inline void adjust(int direction) {
         const int old = EnhancedStickGet(row);
         if (row <= 3) EnhancedStickEdit(row, old + direction * (row == 3 ? 1 : 5));
         if (row == 4) EnhancedStickEdit(row, !old);
+        if (row == 5) EnhancedStickEdit(row, old + direction * 25);
     } else if (page == Settings) {
         if (row == 0) g_Shell.field_0x218 ^= SHELL_SUBTITLES;
         if (row == 3) g_Shell.m_crosshair = !g_Shell.m_crosshair;
@@ -136,11 +139,12 @@ inline void choose() {
         else if (page == LoadList) show("Empty slot");
         else SelectState(selection, false);
     } else if (options()) {
-        if (row == 6) back();
+        if (row == count() - 1) back();
         else if (page == Settings && row == 4) enter(Controller);
         else if (page == Settings && row == 5) EnhancedOpenSettings();
-        else if (page == Controller && row == 5) {
-            for (int i = 0; i < 5; ++i) EnhancedStickEdit(i, i < 3 ? 100 : 0);
+        else if (page == Controller && row == 6) {
+            const int defaults[] = {100, 100, 100, 0, 0, 50};
+            for (int i = 0; i < 6; ++i) EnhancedStickEdit(i, defaults[i]);
         } else adjust(1);
     } else if (row == 0) {
         back(); // No is always the initial choice.
@@ -198,7 +202,7 @@ inline void update() {
 inline const char* label(int i) {
     static const char* main[] = {"RESUME", "RESTART MISSION", "LOAD LAST SAVE", "SAVE STATES", "SETTINGS", "QUIT MISSION"};
     static const char* prefs[] = {"Subtitles", "Sound Effects", "Music", "Crosshair", "Controller", "Mac Settings", "Back"};
-    static const char* pad[] = {"Look Speed", "Aim Speed", "Scope Speed", "Dead Zone", "Invert Vertical", "Reset to Defaults", "Back"};
+    static const char* pad[] = {"Look Speed", "Aim Speed", "Scope Speed", "Dead Zone", "Invert Vertical", "Rumble Strength", "Reset to Defaults", "Back"};
     static const char* actions[] = {"SAVE STATE", "LOAD STATE", "BACK"};
     static const char* names[] = {"Quick", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Back"};
     if (page == States) return actions[i];
@@ -231,9 +235,10 @@ inline void value(int i, char* buffer) {
         const int t = FEStateStamp(i);
         if (t < 0) sprintf(buffer, "Empty");
         else sprintf(buffer, "%02d:%02d:%02d", t / 10000, t / 100 % 100, t % 100);
-    } else if (page == Controller && i < 5) {
+    } else if (page == Controller && i < 6) {
         int n = EnhancedStickGet(i);
         if (i == 4) sprintf(buffer, "%s", n ? "On" : "Off");
+        else if (i == 5 && n == 0) sprintf(buffer, "Off");
         else sprintf(buffer, "%d%%", n);
     } else if (page == Settings && i < 4) {
         if (i == 0 || i == 3) {

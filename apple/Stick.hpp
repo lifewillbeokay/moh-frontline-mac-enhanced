@@ -3,9 +3,10 @@
 #include <cmath>
 
 namespace stick {
-enum Setting { Look, Aim, Scope, DeadZone, Invert, Count };
+enum Setting { Look, Aim, Scope, DeadZone, Invert, Rumble, Count };
 
 inline int limit(int index, int value) {
+    if (index == Rumble) return value <= 0 ? 0 : value >= 100 ? 100 : (value + 12) / 25 * 25;
     if (index == Invert) return value != 0;
     if (index == DeadZone) return value < 0 ? 0 : value > 40 ? 40 : value;
     return value < 25 ? 25 : value > 300 ? 300 : value;
@@ -14,7 +15,7 @@ inline int limit(int index, int value) {
 // Percentages of the original rates. The dead zone starts after the
 // game's own filtering. Remap its remaining radius to keep full deflection.
 class Tuning {
-    std::atomic<int> values[Count] = {{100}, {100}, {100}, {0}, {0}};
+    std::atomic<int> values[Count] = {{100}, {100}, {100}, {0}, {0}, {50}};
 public:
     int get(int index) const {
         return index >= 0 && index < Count ? values[index].load(std::memory_order_relaxed) : 0;

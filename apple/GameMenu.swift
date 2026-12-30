@@ -423,8 +423,8 @@ struct LookSection: View {
 // The in-game controller page and Mac tab share one set of campaign values.
 // Store whole percentages so both editors can round-trip them exactly.
 enum StickPreferences {
-    static let keys = ["padLook", "padAim", "padScope", "padDeadZone", "padInvert"]
-    static let defaults = [100, 100, 100, 0, 0]
+    static let keys = ["padLook", "padAim", "padScope", "padDeadZone", "padInvert", "rumbleStrength"]
+    static let defaults = [100, 100, 100, 0, 0, 50]
 
     static func apply() {
         let store = UserDefaults.standard
@@ -460,13 +460,19 @@ struct StickSection: View {
             Toggle("Invert vertical look", isOn: Binding(
                 get: { values[4] != 0 }, set: { change(4, $0 ? 1 : 0) }
             ))
-            Button("Reset campaign look") {
+            Picker("Rumble strength", selection: Binding(
+                get: { values[5] }, set: { change(5, $0) }
+            )) {
+                Text("Off").tag(0)
+                ForEach([25, 50, 75, 100], id: \.self) { Text("\($0)%").tag($0) }
+            }
+            Button("Reset look and rumble") {
                 for (index, value) in StickPreferences.defaults.enumerated() { change(index, value) }
             }
         } header: {
-            Text("Campaign look")
+            Text("Campaign controller")
         } footer: {
-            Text("Applies on foot to all controllers. The dead zone adds to the game’s stick filtering. Vertical inversion reverses your current look direction.")
+            Text("Look settings apply on foot. The dead zone adds to the game’s stick filtering. For rumble, leave Vibrate on in the game and use a compatible controller.")
         }
         .onAppear {
             values = StickPreferences.keys.indices.map { Int(EnhancedStickGet(Int32($0))) }
