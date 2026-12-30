@@ -16,8 +16,12 @@ disc image**. The repository contains no game data or ready-to-play app.
   on either side. Choose up to **4× internal resolution**, 4× MSAA and
   16× anisotropic filtering.
 - **[Metal geometry acceleration](docs/Performance.md).** The GPU transforms
-  and lights the scene using the game’s original vertex lighting. The game
-  clock stays at 59.94 Hz even on a 120 Hz display.
+  and lights the scene using the game’s original vertex lighting. It also
+  draws smoke, spray and other particles at full resolution with the original
+  emission rates. The game clock stays at 59.94 Hz even on a 120 Hz display.
+- **[Audio fixes](docs/Validation.md#enhanced-mixer).** Enhanced corrects
+  distorted samples during loud transitions and mixes the rear channel into
+  both speakers when the game is set to Surround.
 - **[Mouse and crouch controls](docs/Input.md).** Click through the campaign
   menus, see mouse turns sooner, tune aim and scope speeds separately and
   choose **Hold** or **Toggle** for crouch.
