@@ -34,13 +34,28 @@ Controller**. The app remembers these preferences for all connected pads.
 | Look, Aim and Scope speed | 25–300% each | 100% each |
 | Extra dead zone | 0–40% | 0% |
 | Invert vertical look | On or Off | Off |
+| Rumble strength | Off, 25%, 50%, 75%, 100% | 50% |
 
 Look applies to ordinary turns. Aim and Scope independently scale the
 game’s existing zoom rates. The extra radial dead zone works on the stick
 values after Frontline’s original filtering. It leaves full deflection
 available. Vertical inversion reverses the current direction, including
 any inversion already selected on the pad or in the game. Resetting
-campaign look leaves button assignments alone.
+campaign controls restores the values above and leaves button assignments
+alone.
+
+Leave **Vibrate** on in the original game for rumble. The Enhanced
+strength setting scales the controller’s haptic intensity. It takes effect
+when play resumes. **Off** silences the motor without changing the saved
+game. Classic uses the same playback fix at full strength. Both profiles
+require a controller that macOS exposes with haptics.
+
+The Mac uses the [standard Core Haptics player](../apple/Rumble.swift).
+The previous advanced player failed during creation on a DualSense.
+The game still decides when to start and stop the motor. Short bounded
+patterns renew for a sustained effect and stop on pause, loss of focus,
+a controller change or a stalled game. The bridge discards old commands
+before restarting and retries failed engines after a delay.
 
 The game applies these adjustments to the campaign stick before adding
 mouse movement. The original weapon zoom, recoil, mounted guns, movement
@@ -153,6 +168,12 @@ level, chooses difficulty and controls, then pauses, selects Quit, cancels
 and resumes. It reads the game's script selections and verifies that the
 resume click did not fire a shot. This exercises the native pointer bridge.
 
+The rumble tests use a recording output, with no physical controller.
+They check the strength levels, 100 ms pulses at 60 and 120 Hz, stops,
+repeated commands, an interrupted engine and failed starts. The mission
+check adjusts strength with both directional input and the pointer,
+then checks the reset to 50% and the original look defaults.
+
 The Enhanced mission check starts in the D-Day bunker stage (`6_2`)
 with a temporary card. It presses Left four times on Subtitles and
 checks each toggle. This also exercises the hidden profiler’s handling
@@ -171,6 +192,10 @@ on GX each matched their previous build for 1,800 simulated updates.
 Physical mouse, trackpad and controller feel still need hands-on testing.
 
 ## Credits
+
+The Mac controller bridge adapts Rising Sun Enhanced’s
+[motor transitions](https://github.com/lifewillbeokay/moh-rising-sun-mac-enhanced/blob/e2c38a5ae44a9eb50ac4fc929841d13b640ae729/runtime/Rumble.hpp)
+and [controller haptics](https://github.com/lifewillbeokay/moh-rising-sun-mac-enhanced/blob/e2c38a5ae44a9eb50ac4fc929841d13b640ae729/apple/ControllerHaptics.hpp).
 
 The selection offsets and IStudio navigation approach draw on Kyle Kroeger's
 [Frontline PC menu research](https://github.com/kyleckroeger/moh-frontline-pc/blob/bc840d858ae5009ac2bca0ace0eee7ce02a88a10/pc/main/menu_screens.inc).

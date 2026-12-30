@@ -126,7 +126,7 @@ void StartAlarms() {""",
         input.lookRight = input.lookUp = 0;
         input.wheel = 0;
     }
-    for (auto& motor : g_motor) motor = PAD_MOTOR_STOP;
+    for (auto& motor : g_motor) motor.set(PAD_MOTOR_STOP);
     pthread_mutex_unlock(&g_lock);
 }
 """,

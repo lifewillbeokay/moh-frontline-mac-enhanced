@@ -27,7 +27,7 @@ disc image**. The repository contains no game data or ready-to-play app.
   choose **Hold** or **Toggle** for crouch.
 - **[Campaign pause menu](#campaign-pause-menu).** Restart the current
   level, load your last campaign save or adjust subtitles, sound, the
-  crosshair and controller sensitivity during a mission.
+  crosshair, controller sensitivity and rumble strength during a mission.
 - **[Persistent bodies](docs/PersistentBodies.md).** Fallen enemies can stay
   visible while their area is loaded. These copies have no collision, AI
   or pickups. Allies and scripted beach casualties keep their original fades.
@@ -146,9 +146,10 @@ You can also click a row or its arrows.
   **Mac Settings** opens the full **F1** panel without resuming.
 
 **Settings → Controller** and **F1 → Controller** share the same
-[stick settings](docs/Input.md#campaign-controller-settings). Mouse
-sensitivity stays under **F1 → Keyboard & Mouse**. Classic keeps the
-original two-choice pause screen.
+[stick and rumble settings](docs/Input.md#campaign-controller-settings).
+Rumble starts at 50% on supported controllers. Mouse sensitivity stays
+under **F1 → Keyboard & Mouse**. Classic keeps the original two-choice
+pause screen.
 
 ### Widescreen
 
@@ -218,7 +219,8 @@ review `git diff --cached` and run `python3 scripts/check_tree.py`.
   and the campaign replay tests.
 - **[Rising Sun Enhanced](https://github.com/lifewillbeokay/moh-rising-sun-mac-enhanced)**
   provided the model for the two Mac editions, in-game Settings, mouse
-  preview and persistent bodies. We also adapted its source tree check.
+  preview, persistent bodies and controller rumble. We also adapted its
+  source tree check.
 - **Chris Sotraidis’s** [BlueWake](https://github.com/chrissotraidis/bluewake),
   [MeleePad](https://github.com/chrissotraidis/meleepad) and
   [SunPad](https://github.com/chrissotraidis/sunpad) inspired the local build

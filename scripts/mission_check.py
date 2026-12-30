@@ -57,13 +57,19 @@ INPUT = r"""
                     case 40: click(510,180); break;
                     case 45: click(399,215); break;
                     case 50: click(508,249); break;
-                    case 55: click(510,283); break;
-                    case 60: press(NATIVE_ACTION_PAUSE); break; // Back, stay paused
-                    case 65: click(228,320); break; // Mac Settings
-                    case 70: press(NATIVE_ACTION_MENU_B); break;
-                    case 75: click(302,374); break; // Quit, cancel
-                    case 80: press(NATIVE_ACTION_MENU_A); break;
-                    case 85: click(314,250); break; // Resume
+                    case 55: click(510,273); break;
+                    case 57: press(NATIVE_ACTION_MENU_DOWN); break; // Rumble
+                    case 59: press(NATIVE_ACTION_MENU_LEFT); break;
+                    case 61: click(399,305); break; // Off
+                    case 63: click(510,305); break;
+                    case 65: case 67: case 69: press(NATIVE_ACTION_MENU_RIGHT); break;
+                    case 71: click(309,335); break; // Reset controller defaults
+                    case 75: press(NATIVE_ACTION_PAUSE); break; // Back, stay paused
+                    case 80: click(228,320); break; // Mac Settings
+                    case 85: press(NATIVE_ACTION_MENU_B); break;
+                    case 90: click(302,374); break; // Quit, cancel
+                    case 95: press(NATIVE_ACTION_MENU_A); break;
+                    case 100: click(314,250); break; // Resume
                 }
                 if (played == 285) switch (paused) {
                     case 5: press(NATIVE_ACTION_MENU_DOWN); break;
@@ -91,10 +97,10 @@ TRACE = r"""
         if (m_paused) {
             float effects, music;
             SoundGetVolumes(effects, music);
-            fprintf(stderr,"[menu] %d %d sub=%d volumes=%.3f,%.3f stick=%d,%d,%d,%d,%d\n",
+            fprintf(stderr,"[menu] %d %d sub=%d volumes=%.3f,%.3f stick=%d,%d,%d,%d,%d rumble=%d\n",
                 mission::page, mission::row, !!(g_Shell.field_0x218 & SHELL_SUBTITLES),
                 effects, music, EnhancedStickGet(0), EnhancedStickGet(1), EnhancedStickGet(2),
-                EnhancedStickGet(3), EnhancedStickGet(4));
+                EnhancedStickGet(3), EnhancedStickGet(4), EnhancedStickGet(5));
             if (EnhancedTakeSettings()) fprintf(stderr,"[test] settings requested\n");
         }
 """
@@ -171,7 +177,10 @@ def validate(log, case):
         "[test] level 0 6 2",
         "[menu] 0 0 sub=0",
         *(f"[menu] 1 0 sub={flag}" for flag in (0, 1, 0, 1, 0, 1)),
-        "[menu] 2 4 sub=1 volumes=0.833,0.833 stick=105,105,95,1,1",
+        "[menu] 2 4 sub=1 volumes=0.833,0.833 stick=105,105,95,1,1 rumble=50",
+        *(f"[menu] 2 5 sub=1 volumes=0.833,0.833 stick=105,105,95,1,1 rumble={gain}"
+          for gain in (50, 25, 0, 25, 50, 75, 100)),
+        "[menu] 2 6 sub=1 volumes=0.833,0.833 stick=100,100,100,0,0 rumble=50",
         "[test] settings requested",
         "[menu] 5 0",
         "[menu] 0 5",
