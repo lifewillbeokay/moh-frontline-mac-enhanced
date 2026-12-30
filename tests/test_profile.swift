@@ -3,6 +3,14 @@ import Foundation
 @main
 enum ProfileCheck {
     static func main() {
+        var pause = SettingsPause()
+        precondition(!pause.request(visible: false, playing: true))
+        precondition(!pause.request(visible: true, playing: false))
+        precondition(pause.request(visible: true, playing: true))
+        precondition(!pause.request(visible: true, playing: true))
+        pause.reset()
+        precondition(!pause.request(visible: true, playing: false))
+        precondition(pause.request(visible: true, playing: true))
         for requested in 0...5 {
             let classic = Picture(classic: true, requested: requested, antialias: true)
             precondition(!classic.metalMeshes)

@@ -45,20 +45,32 @@ cd moh-frontline-mac-enhanced
 ./scripts/run.sh
 ```
 
-Replace the example path with your image path. Choose a display scale, check
-that **Game data** says **Ready**, then click **Play**. For a comparison,
-quit the game and run `./scripts/run.sh --classic`. Both app bundles also
-open directly from Finder.
+Replace the example path with your image path. Both apps open directly into
+the game. To compare with Classic, quit and run `./scripts/run.sh --classic`.
+You can also open either app from Finder.
 
 Run `./scripts/build.sh` without a path to rebuild using the prepared files.
 If the build runs low on memory, use `JOBS=2 ./scripts/build.sh`. To prepare
 another image, supply its path again.
 
+## Settings
+
+Press **F1** or **Command + comma** to open or close Settings in the game
+window. Choose **Keyboard & Mouse**, **Controller** or **Display**. The Mac
+menu **View → Display Settings…** goes straight to the picture options.
+Opening Settings during play requests a pause. Use the game's own menu to
+resume after closing Settings.
+
+Controls and the FPS counter update immediately. The game reads picture
+settings at startup. To apply a change, choose **Restart Game…** or quit
+and reopen later. Save your progress first. Restarting returns to the
+opening sequence and discards unsaved progress.
+
 ## Texture filtering and cover
 
-In **Display**, set **Anisotropic filtering** to **16×** before pressing
-**Play**. Look along a road or across the sand to compare distant detail.
-The launcher remembers the setting. Choose **Original** to switch it off.
+In **Display**, set **Anisotropic filtering** to **16×** and restart.
+Look along a road or across the sand to compare distant detail.
+Choose **Original** to switch it off.
 Filtering applies to 3D textures that use linear sampling. Menus, movies
 and the HUD keep their original filtering.
 
@@ -71,7 +83,7 @@ allows bullets to pass through retain that behavior. See the
 
 ## Persistent bodies
 
-Before pressing **Play**, enable **Persistent bodies** under **Display**.
+In **F1 → Display**, turn on **Persistent bodies** and restart.
 Leave **Accelerate geometry with Metal** on. Enhanced can keep a fallen
 enemy visible while that area stays loaded. The copy has no collision,
 AI or pickups. Allies and scripted beach casualties keep the original
@@ -79,11 +91,11 @@ fades. See the [limits and checks](docs/PersistentBodies.md).
 
 ## Widescreen
 
-Before pressing **Play**, choose **Campaign aspect**. Try **16:10** on a
+Choose **Campaign aspect** under **F1 → Display**. Try **16:10** on a
 MacBook or **16:9** on a typical external display. Use **21:9** for an
 ultrawide view. Select **Screen edges** to move the compass and ammo outward,
 or **4:3 center** to keep them in their original positions. The app remembers
-both choices. Quit and reopen to change the display settings.
+both choices across launches.
 
 The camera shows more world to the sides and keeps the vertical view.
 The main menu, loading art, movies and split screen keep the original
@@ -113,9 +125,9 @@ for frame pacing, clock accuracy and limits of the measurements.
 
 ## Controls
 
-Open **Game → Controls…** with **F1**. Press **F9** to show or hide FPS and
-frame time. On a Mac keyboard you may need to hold **Fn**. Set resolution
-and MSAA before pressing Play.
+Press **F1** to edit keyboard, mouse or controller bindings. Press **F9**
+to show or hide FPS and frame time. On a Mac keyboard you may need to
+hold **Fn**. Tap crouch once to crouch and again to stand.
 
 | Action | Default |
 |---|---|
@@ -147,7 +159,7 @@ preferences and a separate memory card directory under Application Support,
 Back up those folders before experimenting with saves. Keep your apps, disc,
 saves and build directory private. The apps include data from your disc.
 
-If setup can't find the prepared copy, rebuild with your image. For a
+If the app can't find the prepared copy, rebuild with your image. For a
 problem report, include the commit, Mac model, OS, display settings and
 steps to reproduce. [Validation](docs/Validation.md) explains how to check
 the opening level without using your regular saves.
@@ -162,6 +174,7 @@ Kyle Kroeger's [GameCube decompilation](https://github.com/kyleckroeger/moh-fron
 provides the executable hashes. His [PC port](https://github.com/kyleckroeger/moh-frontline-pc)
 informed the separate aim and scope controls and the testing plan.
 
+The M1 helmet icon was generated for this project using OpenAI image generation.
 Original project code is [GPL-3.0-or-later](LICENSE), including a source
 check adapted from Rising Sun Enhanced. Dependencies retain their own
 licenses. This unofficial project was developed with Codex assistance.

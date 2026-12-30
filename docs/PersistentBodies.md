@@ -1,7 +1,8 @@
 # Persistent bodies
 
-In **Frontline Enhanced → Display**, enable **Accelerate geometry with Metal**
-and **Persistent bodies** before pressing Play. Both settings are remembered.
+In Frontline Enhanced, open **F1 → Display**. Enable **Accelerate geometry
+with Metal** and **Persistent bodies**, then restart the game. Both
+settings are remembered.
 Persistence defaults to off. Classic, split screen and the GX geometry path
 always use the original fades.
 
@@ -70,6 +71,7 @@ Build once from an owned US revision 0 disc. Run from the repository root.
 ```sh
 python3 -m unittest discover -s tests -v
 python3 scripts/body_benchmark.py --fixed --scale 1 --seconds 109 --closeup --dump
+python3 scripts/body_benchmark.py --fixed --scale 1 --seconds 109 --closeup --dump --anisotropy 16
 python3 scripts/body_benchmark.py --modes off sweep --seconds 155
 ```
 
@@ -125,13 +127,19 @@ outside. The ammo pickup remained in place. The pose stayed on the same
 cobblestones from a second angle. A copy can inherit clipping from the
 original death pose, including where the arm meets the wall.
 
-**Launcher.** The Enhanced switch started off, disabled itself with Metal
+**Integration with filtering and cover.** Repeating the comparison with
+16× anisotropic filtering and Enhanced cover checks in both runs gave
+the same 3,500 matching updates, 40 matching events and five retained
+poses. The close-up differed at 18,133 pixels inside the expected region
+and zero outside. These fixed steps test state and visuals only.
+
+**Original launcher check.** The Enhanced switch started off, disabled itself with Metal
 geometry off and remembered its selection when Metal returned. The Classic
 setup offered the original 1× image and FPS switch only. Both apps passed
 local signature verification. The game module in each app has no hit
 injection or fixed test clock.
 
-**Automated checks.** All 21 tests passed. The portable cache and lifecycle
+**Initial automated checks.** All 21 tests passed. The portable cache and lifecycle
 tests also passed with AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ## Frame delivery on Apple M1

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Choices stay stable across launches and changes to their order in setup.
+/// Choices stay stable across launches and changes to their order in Settings.
 enum CampaignAspect: String, CaseIterable {
     case original = "4:3"
     case laptop = "16:10"
@@ -57,5 +57,19 @@ struct FrameSample {
         defer { lastCount = count; lastTime = now }
         guard let lastTime, now > lastTime, count >= lastCount else { return nil }
         return Double(count - lastCount) / (now - lastTime)
+    }
+}
+
+// A level can finish loading under Settings. Wait until it is playable,
+// and send at most one pause action during each visit to the panel.
+struct SettingsPause {
+    private var requested = false
+
+    mutating func reset() { requested = false }
+
+    mutating func request(visible: Bool, playing: Bool) -> Bool {
+        guard visible, playing, !requested else { return false }
+        requested = true
+        return true
     }
 }

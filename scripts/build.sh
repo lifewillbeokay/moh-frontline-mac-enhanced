@@ -41,6 +41,7 @@ for edition in Enhanced Classic; do
     cp .build/mac/game/FrontlineGame.so "$module"
     codesign --force --sign - "$module"
     info="$app/Contents/Info.plist"
+    cp apple/Frontline.icns "$app/Contents/Resources/AppIcon.icns"
     mv "$app/Contents/MacOS/Frontline Rewritten" "$app/Contents/MacOS/$name"
     plutil -insert PreparedDisc -string "$disc_key" "$info"
     plutil -replace CFBundleExecutable -string "$name" "$info"
