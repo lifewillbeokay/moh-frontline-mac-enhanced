@@ -103,15 +103,21 @@ before the game updates your aim. Shots still follow the game’s timing.
 Press **F1** for Settings or choose **View → Display Settings…** for
 picture options. Opening Settings during play requests a pause. Resume
 through the game’s pause menu. Controls and the FPS counter update
-immediately. Picture changes take effect on restart. Finish a stage and save to the campaign card before
-choosing **Restart Game…** to keep your progress.
+immediately. Picture changes take effect on restart. Finish a stage and
+save to the campaign card before choosing **Restart Game…** to keep
+your progress.
 
-### Quick save in Enhanced
+### Save states in Enhanced
 
 Press **F5** to keep your exact place in a single-player stage. **F8** goes
 back to it, even after a death and retry. On a Mac keyboard you may need
 **fn**. Both actions are also in the **Game** menu. Saving again replaces
 the previous quick save. Loading discards play since that save.
+
+For **five more slots**, pause with **Esc** or **Start** and choose
+**Save States → Save State** or **Load State**. Each used slot shows
+the local time it was saved. The menu asks before overwriting or loading.
+A paused save returns to the pause screen. Choose **Resume** to continue.
 
 **These saves last only for the current stage.** Leaving it, restarting
 the app or quitting clears them. They never write to the campaign card.
@@ -121,11 +127,12 @@ See [how this was tested](docs/States.md).
 
 Press **Esc** or **Start** in Enhanced. The pause screen keeps the
 mission objectives and offers **Resume**, **Restart Mission**, **Load
-Last Save**, **Settings** and **Quit Mission**. Use the D-pad or arrow keys
+Last Save**, **Save States**, **Settings** and **Quit Mission**. Use the D-pad or arrow keys
 to navigate, **A** or **Return** to select, and **B** or **Esc** to go back.
 You can also click a row or its arrows.
 
 - **Restart Mission** retries the current level from the beginning.
+- **Save States** returns to an exact moment within this stage.
 - **Load Last Save** starts the saved campaign stage from Memory Card A.
   Frontline saves progress between levels. It won’t restore your exact
   position in the room. If the game can’t identify a usable save, the

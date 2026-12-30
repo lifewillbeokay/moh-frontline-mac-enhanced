@@ -69,7 +69,8 @@ uses neither its Windows executable nor its graphics backend.
   Compare Original and 16× anisotropic filtering on sand and roads.
   Check menu artwork and the HUD for unintended changes.
 - **Consider further conveniences.** Prioritize save backups and broader
-  game-state comparisons before quick saves or high refresh.
+  game-state comparisons before persistent saves or high refresh.
+  [In-memory states](States.md) already cover play within one stage.
   Kyle also supports solo visits to the eight multiplayer maps, optional
   film looks and camera blur. Those features can wait.
 

@@ -70,9 +70,9 @@ INPUT = r"""
                     case 20: press(NATIVE_ACTION_MENU_A); break;
                 }
                 if (played == 410) switch (paused) {
-                    case 5: click(312,310); break; // Load
+                    case 5: click(312,294); break; // Load
                     case 10: press(NATIVE_ACTION_MENU_A); break; // default No / Back
-                    case 15: click(312,310); break;
+                    case 15: click(312,294); break;
                     case 20: click(320,295); break; // Yes if valid
                     case 25: press(NATIVE_ACTION_PAUSE); break;
                     case 30: press(NATIVE_ACTION_PAUSE); break;
@@ -171,7 +171,7 @@ def validate(log, case):
         "[menu] 2 4 sub=1 volumes=0.833,0.833 stick=105,105,95,1,1",
         "[test] settings requested",
         "[menu] 5 0",
-        "[menu] 0 4",
+        "[menu] 0 5",
         "[menu] 3 0",
         "[menu] 3 1",
         "[test] retry",

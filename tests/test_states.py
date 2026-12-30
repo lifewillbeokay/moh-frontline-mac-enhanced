@@ -6,6 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from benchmark import check_slots
+from slot_check import validate as validate_menu
 from state_check import validate
 
 
@@ -35,6 +37,35 @@ class StateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(log, "1_1", 0)
 
+    def test_filled_slot_benchmark(self):
+        log = "[step] 36700000 2200 1\n" + "".join(
+            f"[states] save {i} result=1 bytes=55 ms=10\n" for i in range(6)
+        )
+        self.assertEqual(check_slots(log), 330)
+        for broken in (log.replace("36700000", "47000000"), log.replace("save 4", "save 0"),
+                       log + "[states] load 2 result=1"):
+            with self.assertRaises(ValueError):
+                check_slots(broken)
+
+    def test_menu_evidence(self):
+        lines = ["[test] retry"]
+        for i in "0123452":
+            lines.append(f"[states] save {i} result=1")
+        for a, b in ((540, 315), (590, 470), (640, 335), (690, 345),
+                     (740, 355), (770, 140), (910, 140)):
+            lines += ["[states] verify differences=0",
+                      f"[slot] visit={a} now={b} pause={int(b != 140)} subtitles=1 stamp=1"]
+        lines += [f"[clear] {i} -1" for i in range(6)]
+        lines += ["[slot] visit=405 now=405 pause=1 subtitles=0 stamp=1,2,3,4,5,6"]
+        log = "\n".join(lines)
+        validate_menu(log)
+        for broken in (log.replace("now=470", "now=325"),
+                       log.replace("subtitles=1", "subtitles=0", 1),
+                       log.replace("clear] 5 -1", "clear] 5 0"),
+                       log.replace("stamp=1,2", "stamp=1,-1")):
+            with self.assertRaises(ValueError):
+                validate_menu(broken)
+
     def test_game_boundary(self):
         # Run the exact game-side hook against fake host callbacks. No disc.
         harness = r"""
@@ -56,15 +87,15 @@ struct Shell {
 struct CPlayerObject { bool m_dead; float m_deathTime; } player;
 struct Scene { CPlayerObject* GetPlayer(int) { return &player; } } g_scene;
 bool enhanced, active;
-int request, calls, busy, slotStamp = -1;
+int request, calls, busy, expectedSlot, slotStamp = -1;
 std::string message;
-void DisplayHintText(const char* hint) { message = hint; }
+void StateNotice(const char* hint, bool) { message = hint; }
 extern "C" bool EnhancedMissionEnabled() { return enhanced; }
 extern "C" void FEStateLevel(bool on) { active = on; request = 0; }
 extern "C" int FEStateRequest() { int q = request; request = 0; return q; }
 extern "C" int FEStateStamp(int) { return slotStamp; }
 extern "C" int FEStateTransfer(int slot, bool load) {
-    assert(active && slot == 0);
+    assert(active && slot == expectedSlot);
     ++calls;
     if (busy) { --busy; return 0; }
     if (load) {
@@ -113,10 +144,22 @@ int main() {
     request = -1;
     for (int i=0; i<60; ++i) states::point();
     assert(calls == 33);
+    busy = 0;
+    SelectState(-1, false);
+    SelectState(6, true);
+    states::point();
+    assert(calls == 33);
+    for (expectedSlot = 1; expectedSlot <= 5; ++expectedSlot) {
+        SelectState(expectedSlot, false);
+        states::point();
+        SelectState(expectedSlot, true);
+        states::point();
+    }
+    assert(calls == 43);
     g_uiGameState = GAMESTATE_LEVEL_DONE;
     request = 1;
     states::point();
-    assert(calls == 33);
+    assert(calls == 43);
 }
 """
         with tempfile.TemporaryDirectory() as tmp:

@@ -174,12 +174,42 @@ def analyze(trace, renderer, scene, hz, fixture=False):
     return result
 
 
+def fill_states(name, source):
+    # Only in the private instrumented .so. Keep the normal game clock and
+    # the same campaign inputs. Fill all six slots before measurement.
+    from overlay import replace_once
+
+    return replace_once(
+        source,
+        "            states::point();",
+        """            static unsigned probeTick;
+            if (!g_Pause.bIsGamePaused() && ++probeTick <= 120 && probeTick % 20 == 0)
+                SelectState(probeTick / 20 - 1, false);
+            states::point();""",
+    )
+
+
+def check_slots(trace):
+    saved = re.findall(r"^\[states\] save (\d) result=1 bytes=(\d+)", trace, re.M)
+    if [i for i, _ in saved] != list("012345") or "[states] load" in trace:
+        raise ValueError("Expected one save per slot and no loads")
+    before = trace.partition("[states] save 5 ")[0]
+    steps = re.findall(r"^\[step\] (\d+) ", before, re.M)
+    if not steps or int(steps[-1]) >= 45_000_000:
+        raise ValueError("Slots not filled before the measured window")
+    return sum(int(n) for _, n in saved)
+
+
 def run(args, path):
     verify(DISC)
     OUT.mkdir(exist_ok=True)
     env = {
         k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
     }
+    if args.states:
+        from game_probe import build
+
+        env["FRONTLINE_GAME_IMAGE"] = str(build(OUT, ("Moh2",), fill_states))
     seconds = {"omaha": 180, "bunker": 95, "parity": 68}[args.scene]
     with tempfile.TemporaryDirectory(dir=OUT) as private:
         if args.save:
@@ -230,21 +260,29 @@ def main():
     p.add_argument(
         "--read", type=Path, help="Analyze a previous log instead of launching"
     )
+    p.add_argument("--states", action="store_true", help="Fill all six slots on D-Day")
     args = p.parse_args()
+    if args.states and args.scene != "omaha":
+        p.error("--states requires the Omaha route")
     if args.scene == "parity" and args.renderer != "metal":
         p.error("Parity requires the Metal renderer")
     label = f"{args.scene}-{args.renderer}-{args.hz}" + ("-card" if args.save else "")
+    if args.states:
+        label += "-states"
     path = args.read or OUT / (label + ".log")
     try:
         if not args.read:
             run(args, path)
+        trace = path.read_text(errors="replace")
         summary = analyze(
-            path.read_text(errors="replace"),
+            trace,
             args.renderer,
             args.scene,
             args.hz,
             args.save is not None,
         )
+        if args.states:
+            summary["snapshot_bytes"] = check_slots(trace)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         raise SystemExit(f"{error}. Check {path}") from error
     print(json.dumps(summary, indent=2))
