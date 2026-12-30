@@ -1,5 +1,8 @@
 # Verifying Frontline Enhanced
 
+See [input testing](Input.md) for mouse response measurements, menu navigation
+and the fixed-step gameplay comparison against the previous release.
+
 ## Source tests
 
 On a Mac with Swift and a C++17 compiler, run the following in the project root.

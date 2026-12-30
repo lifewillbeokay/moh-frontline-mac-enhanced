@@ -5,16 +5,14 @@ Neither app contains this test code. Run after scripts/build.sh.
 """
 
 import os
-import shlex
 import subprocess
 import tempfile
 from pathlib import Path
 
+from game_probe import build
 from overlay import replace_once
 from smoke import DISC, ROOT, RUNNER, validate_filter
 from verify import verify
-
-MAC = ROOT / "mac"
 
 FIXTURE = r"""
 #include "game/cdbobject.h"
@@ -139,32 +137,6 @@ def instrument(name, source):
     return replace_once(source, start, start + "\n    dt = 1.0f;")
 
 
-def build(directory):
-    commands = subprocess.check_output(
-        ["ninja", "-C", MAC, "-t", "commands", "game/FrontlineGame.so"], text=True
-    ).splitlines()
-    link = shlex.split(commands[-1].split(" && ")[1])
-    module = directory / "review.so"
-    link[link.index("-o") + 1] = str(module)
-    for name in ("weapon", "Moh2"):
-        cmd = shlex.split(
-            next(c for c in commands if c.endswith("/src/game/" + name + ".cpp"))
-        )
-        original = Path(cmd[-1])
-        probe = directory / original.name
-        probe.write_text(instrument(name, original.read_text()))
-        obj = probe.with_suffix(".o")
-        link[link.index(cmd[cmd.index("-o") + 1])] = str(obj)
-        subprocess.run(
-            cmd[: cmd.index("-MD")] + ["-I", original.parent, "-o", obj, "-c", probe],
-            cwd=MAC,
-            check=True,
-        )
-    subprocess.run(link, cwd=MAC, check=True)
-    subprocess.run(["codesign", "-s", "-", "--force", module], check=True)
-    return module
-
-
 def validate(log, enabled, af):
     tag = int(enabled)
     door = "0.4400" if enabled else "1.0000"
@@ -193,7 +165,7 @@ def main():
     inputs = ",".join(f"{n}:A" for n in range(7, 34, 3))
     inputs += ",46:@FORWARD+3,53:@FORWARD+3,61:@FORWARD+3,64.5:@LOOKLEFT+1.57,66.4:@FORWARD+4,73:@FIRE+0.4"
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
-        module = build(Path(tmp))
+        module = build(Path(tmp), ("weapon", "Moh2"), instrument)
         for enabled, af in ((False, 1), (True, 16)):
             env = {
                 k: v

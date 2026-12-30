@@ -22,6 +22,9 @@ enum Profile {
         return support.appendingPathComponent("Frontline Mac/Discs").appendingPathComponent(key).path
     }
 
+    static let previewKey = "mousePreview"
+    static let holdKey = "holdCrouch"
+
     static func updateLook() {
         let d = UserDefaults.standard
         func value(_ key: String) -> Float {
@@ -44,7 +47,12 @@ enum Profile {
     @MainActor static func apply() {
         let picture = saved
         active = picture
-        if !classic { updateLook() }
+        if !classic {
+            updateLook()
+            let defaults = UserDefaults.standard
+            EnhancedControls(defaults.object(forKey: previewKey) as? Bool ?? true,
+                             defaults.bool(forKey: holdKey))
+        }
         EnhancedConfigure(!classic, Int32(picture.anisotropy))
         FrontlineSetGameMode(Int32(FrontlineModeClassic))
         FrontlineSetRenderLines(Int32(picture.lines))
@@ -244,6 +252,8 @@ private struct SettingsPanel: View {
 private struct KeyboardOptions: View {
     @AppStorage(Settings.mouseSensitivity) private var sensitivity = 1.0
     @AppStorage(Settings.invertMouse) private var invert = false
+    @AppStorage(Profile.previewKey) private var preview = true
+    @AppStorage(Profile.holdKey) private var hold = false
 
     var body: some View {
         Form {
@@ -252,8 +262,22 @@ private struct KeyboardOptions: View {
                     Text("Look speed")
                 } minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
                 Toggle("Invert vertical look", isOn: $invert)
+                if !Profile.classic {
+                    Toggle("Low-latency mouse look", isOn: $preview)
+                        .onChange(of: preview) { _, value in EnhancedControls(value, hold) }
+                }
             }
-            if !Profile.classic { LookSection() }
+            if !Profile.classic {
+                LookSection()
+                Section("Movement") {
+                    Picker("Crouch", selection: $hold) {
+                        Text("Toggle").tag(false)
+                        Text("Hold").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: hold) { _, value in EnhancedControls(preview, value) }
+                }
+            }
             ControlsSection()
         }
     }
