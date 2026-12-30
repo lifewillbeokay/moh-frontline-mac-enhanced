@@ -126,6 +126,35 @@ the in-game comparison, the original loop draws the main picture while the
 new path draws the second picture from the same game state. Only the
 original loop updates the counter and seed during this check.
 
+### D-Day measurements with six slots populated
+
+On the same 16 GB M1, we replayed the 135-second window at 3×, 16:10,
+MSAA off, 60 Hz offscreen. All runs used the campaign script with temporary
+cards. CPU times in the table cover just the particle pass, averaged over
+the runtime's one-second reports. Distinct fps counts fresh frames.
+
+| Build | Distinct fps | Worst gap | Particle CPU | Particle draws/frame |
+|---|---:|---:|---:|---:|
+| Previous recorded baseline (4844ad4) | 59.48 | 123 ms | 1.98 ms | 252 |
+| Enhanced with GPU particles | 58.56 | 394 ms | 0.17 ms | 11 |
+| Same build with CPU particles | 55.89 | 2,110 ms | 2.08 ms | 254 |
+
+The new path advanced 8,091 ticks in 8,091 retraces, recorded three
+player shots and confirmed movement on foot. The median interval was
+16.65 ms and the 99th percentile was 31.89 ms. Background load increased
+during the CPU control. A new run of 4844ad4 had no scene update in
+the final 0.94 s of the window. The benchmark rejected that run. These timing
+runs show less CPU work in the particle pass, with substantial variation
+in frame delivery. We cannot attribute the full fps difference to particles
+or guarantee a locked 60 fps.
+
+The fixed-step comparison across 6_1, 6_2 and 1_1 matched the pre-change
+position, health, weapon, ammo, soldier counts, spawns and objective flags
+in all 1,263 sampled rows, including replays. Each stage passed two restores.
+The D-Day picture check matched 1,200 copies at 1×. Isolating particles
+during synthetic mouse turns matched 900 copies at 3× and 1,500 copies at
+2× with 4× MSAA. These checks cover the sampled scenes.
+
 ## Repeat the checks
 
 After [building](../README.md#build-and-play), run one process at a time.
