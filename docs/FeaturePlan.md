@@ -22,9 +22,9 @@ uses neither its Windows executable nor its graphics backend.
 |---|---|---|---|
 | Display | 3× default, 1–4×, 4× MSAA, 16× filtering, bicubic artwork | Window or custom height, up to 8× MSAA and 16× filtering | 3× default, 1–4×, optional 4× MSAA and up to 16× filtering. Classic stays at 1× |
 | Framing | Wider campaign, menus and split screen at 4:3 | Wide view, configurable HUD placement and scope masking | [Three wide presets](Widescreen.md) and two HUD layouts. Classic stays at 4:3 |
-| Controls | F1, rebinding, crouch choices and contextual prompts | Separate aim and scope, lean choices, point-and-click menus | F1 controls, rebinding, mouse preview, [menu navigation and crouch choices](Input.md) |
+| Controls | F1, rebinding, crouch choices and contextual prompts | Separate aim and scope, lean choices, point-and-click menus | F1 controls, rebinding, mouse preview, [campaign pause, stick tuning and crouch choices](Input.md) |
 | Timing | F9, performance settings and scene benchmarks | Smooth camera and object motion between game updates | F9, [Metal geometry and frame pacing checks](Performance.md), original 59.94 Hz clock |
-| Saves | Separate cards, backups, F5/F8 and five slots | GameCube saves compatible with Dolphin | Separate GCI directories. Save round-trip still needs a test |
+| Saves | Separate cards, backups, F5/F8 and five slots | GameCube saves compatible with Dolphin | Separate GCI directories. [Load Last Save](Input.md#in-mission-changes-and-saves) in Enhanced. Full save round-trip still needs a test |
 | Regression checks | Repeatable campaign inputs and scene measurements | Recorded routes, game-state fingerprints, comparisons with Dolphin | Metal boot tests and an opening mission replay |
 
 ## What is specific to Frontline

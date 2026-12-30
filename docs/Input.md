@@ -1,4 +1,4 @@
-# Mouse and crouch controls
+# Controls and campaign menus
 
 Open **F1 → Keyboard & Mouse** in Enhanced. **Low-latency mouse look**
 starts on. **Crouch** starts on **Toggle**. The app remembers both choices.
@@ -24,6 +24,28 @@ can still reveal a culled edge. The normal camera handles scopes, changing
 field of view, ladders, mounted guns, attached movement, pauses and multiplayer.
 No interpolation or extra game updates are enabled.
 
+## Campaign controller settings
+
+In Enhanced, open **F1 → Controller** or pause and choose **Settings →
+Controller**. The app remembers these preferences for all connected pads.
+
+| Setting | Range | Default |
+|---|---|---|
+| Look, Aim and Scope speed | 25–300% each | 100% each |
+| Extra dead zone | 0–40% | 0% |
+| Invert vertical look | On or Off | Off |
+
+Look applies to ordinary turns. Aim and Scope independently scale the
+game’s existing zoom rates. The extra radial dead zone works on the stick
+values after Frontline’s original filtering. It leaves full deflection
+available. Vertical inversion reverses the current direction, including
+any inversion already selected on the pad or in the game. Resetting
+campaign look leaves button assignments alone.
+
+The game applies these adjustments to the campaign stick before adding
+mouse movement. The original weapon zoom, recoil, mounted guns, movement
+stick and split-screen controls retain their own rules.
+
 ## Menu support
 
 Point at a choice to move the highlight. Left-click selects it. Right-click
@@ -36,12 +58,14 @@ within the actual display area. Clicks in the black bars are ignored.
 - In the Mission Log, select the mission heading and then a level. On a
   fresh card, select the first mission and level, difficulty, a controller
   layout, then the controller diagram to confirm.
-- Pause supports Continue, Quit and the Yes or No prompt. Selecting Quit
-  still requires the original confirmation.
+- The [campaign pause screen](../README.md#campaign-pause-menu) keeps
+  Frontline’s backdrop, title, typeface, objectives and input prompts.
+  Restart, Load and Quit ask for confirmation with **No** selected.
+  **Esc**, **B** and right-click back out one page at a time.
 - Use keys or a controller for other submenus, file management, the new-game
   confirmation and typing. The Mac settings panel has its own controls.
 
-Pointer clicks send ordinary IStudio navigation events. The code checks the
+In the front end, clicks send ordinary IStudio navigation events. The code checks the
 selection before sending A, and drops queued clicks on a page change. No
 cursor movement writes directly to script variables. The hit areas target
 the US revision 0 layout. Later unlocked missions and localized text need
@@ -51,6 +75,22 @@ more testing.
 original standing animation when released. The game still checks ground and
 headroom. If a low ceiling prevents standing, the request is retried.
 A crouch forced by a script is left alone until you use the crouch control.
+
+## In-mission changes and saves
+
+**Subtitles** changes optional dialogue from the next subtitle cue.
+Required text stays visible. Sound effects and music use the game’s
+seven volume steps. These options and the crosshair belong to the
+campaign profile. Use the game’s usual save flow to keep them on the
+card. Changing a setting in Pause does not write a save.
+
+**Load Last Save** reads the slot that Frontline’s preferences select
+on Memory Card A. A single imported US profile also works without a
+preferences file. Where several profiles exist without preferences,
+use the regular file menu to select a career. An unreadable save,
+failed checksum or invalid campaign destination leaves you in Pause.
+The loading screen starts the saved Continue stage with its saved
+difficulty and options. **Restart Mission** uses the level retry code.
 
 ## Synthetic response test
 
@@ -92,6 +132,7 @@ project root.
 ```sh
 python3 -m unittest discover -s tests -v
 python3 scripts/menu_check.py
+python3 scripts/mission_check.py
 python3 scripts/input_check.py
 ```
 
@@ -101,10 +142,24 @@ This also runs the original GX renderer and 4:3 Classic settings in both
 revisions. The checks compile private probe modules inside `.build`.
 No injected input, clock override or test card ships with either app.
 
-The menu check enters Options and returns, selects the first campaign
+The original menu check enters Options and returns, selects the first campaign
 level, chooses difficulty and controls, then pauses, selects Quit, cancels
 and resumes. It reads the game's script selections and verifies that the
 resume click did not fire a shot. This exercises the native pointer bridge.
+
+The Enhanced mission check starts in the D-Day bunker stage (`6_2`)
+with a temporary card. It exercises nested navigation, live audio levels, subtitles,
+controller tuning, the Mac settings request, confirmation cancellation,
+retry and load. It checks the returned level and difficulty and compares
+every card file before and after each run. Failure cases must allow
+resume and quit. The six fixtures cover a preferred slot, one standalone
+profile, no save, a broken checksum, an out-of-range stage with a valid
+checksum and two profiles without preferences. The last four leave the
+running mission intact.
+
+A replay against `00cc308` included two-axis stick movement, the mouse
+pulses, crouching and a shot. Enhanced at default sensitivity and Classic
+on GX each matched their previous build for 1,800 simulated updates.
 Physical mouse, trackpad and controller feel still need hands-on testing.
 
 ## Credits

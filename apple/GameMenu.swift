@@ -47,7 +47,9 @@ enum Profile {
     @MainActor static func apply() {
         let picture = saved
         active = picture
+        EnhancedMission(!classic)
         if !classic {
+            StickPreferences.apply()
             updateLook()
             let defaults = UserDefaults.standard
             EnhancedControls(defaults.object(forKey: previewKey) as? Bool ?? true,
@@ -107,6 +109,15 @@ final class GameMenu: ObservableObject {
     @Published private(set) var visible = false
     @Published var page = Page.keys
     private var pause = SettingsPause()
+
+    // Consume game-thread requests on the display link's main thread.
+    func pollMission() {
+        if EnhancedStickChanged() { StickPreferences.save() }
+        if EnhancedTakeSettings() {
+            page = .keys
+            show(true)
+        }
+    }
 
     func toggle() { show(!visible) }
     func display() {
@@ -396,6 +407,70 @@ struct LookSection: View {
         LabeledContent(name) {
             Slider(value: value, in: 0.25...2, step: 0.05) { Text(name) }.labelsHidden()
             Text(String(format: "%.2f×", value.wrappedValue)).monospacedDigit().frame(width: 58)
+        }
+    }
+}
+
+// The in-game controller page and Mac tab share one set of campaign values.
+// Store whole percentages so both editors can round-trip them exactly.
+enum StickPreferences {
+    static let keys = ["padLook", "padAim", "padScope", "padDeadZone", "padInvert"]
+    static let defaults = [100, 100, 100, 0, 0]
+
+    static func apply() {
+        let store = UserDefaults.standard
+        for (index, key) in keys.enumerated() {
+            let value = store.object(forKey: key) as? Int ?? defaults[index]
+            EnhancedStickSet(Int32(index), Int32(clamping: value))
+        }
+    }
+
+    static func save() {
+        for (index, key) in keys.enumerated() {
+            let value = Int(EnhancedStickGet(Int32(index)))
+            UserDefaults.standard.set(value, forKey: key)
+        }
+    }
+}
+
+struct StickSection: View {
+    @State private var values = StickPreferences.defaults
+
+    private func change(_ index: Int, _ value: Int) {
+        values[index] = value
+        EnhancedStickSet(Int32(index), Int32(value))
+        UserDefaults.standard.set(value, forKey: StickPreferences.keys[index])
+    }
+
+    var body: some View {
+        Section {
+            slider("Look speed", 0)
+            slider("Aim speed", 1)
+            slider("Scope speed", 2)
+            slider("Extra dead zone", 3)
+            Toggle("Invert vertical look", isOn: Binding(
+                get: { values[4] != 0 }, set: { change(4, $0 ? 1 : 0) }
+            ))
+            Button("Reset campaign look") {
+                for (index, value) in StickPreferences.defaults.enumerated() { change(index, value) }
+            }
+        } header: {
+            Text("Campaign look")
+        } footer: {
+            Text("Applies on foot to all controllers. The dead zone adds to the game’s stick filtering. Vertical inversion reverses your current look direction.")
+        }
+        .onAppear {
+            values = StickPreferences.keys.indices.map { Int(EnhancedStickGet(Int32($0))) }
+        }
+    }
+
+    private func slider(_ name: String, _ index: Int) -> some View {
+        LabeledContent(name) {
+            Slider(value: Binding(get: { Double(values[index]) }, set: { change(index, Int($0.rounded())) }),
+                   in: index == 3 ? 0...40 : 25...300, step: index == 3 ? 1 : 5) {
+                Text(name)
+            }.labelsHidden()
+            Text("\(values[index])%").monospacedDigit().frame(width: 54)
         }
     }
 }

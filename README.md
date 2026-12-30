@@ -21,6 +21,9 @@ disc image**. The repository contains no game data or ready-to-play app.
 - **[Mouse and crouch controls](docs/Input.md).** Click through the campaign
   menus, see mouse turns sooner, tune aim and scope speeds separately and
   choose **Hold** or **Toggle** for crouch.
+- **[Campaign pause menu](#campaign-pause-menu).** Restart the current
+  level, load your last campaign save or adjust subtitles, sound, the
+  crosshair and controller sensitivity during a mission.
 - **[Persistent bodies](docs/PersistentBodies.md).** Fallen enemies can stay
   visible while their area is loaded. These copies have no collision, AI
   or pickups. Allies and scripted beach casualties keep their original fades.
@@ -101,6 +104,28 @@ picture options. Opening Settings during play requests a pause. Resume
 through the game’s pause menu. Controls and the FPS counter update
 immediately. Picture changes take effect on restart. **Save before
 choosing Restart Game…** to avoid losing progress.
+
+### Campaign pause menu
+
+Press **Esc** or **Start** in Enhanced. The pause screen keeps the
+mission objectives and offers **Resume**, **Restart Mission**, **Load
+Last Save**, **Settings** and **Quit Mission**. Use the D-pad or arrow keys
+to navigate, **A** or **Return** to select, and **B** or **Esc** to go back.
+You can also click a row or its arrows.
+
+- **Restart Mission** retries the current level from the beginning.
+- **Load Last Save** starts the saved campaign stage from Memory Card A.
+  Frontline saves progress between levels. It won’t restore your exact
+  position in the room. If the game can’t identify a usable save, the
+  current mission stays paused.
+- **Settings** changes subtitles, effects and music volume, the crosshair
+  and controller look during play. Use left and right to adjust values.
+  **Mac Settings** opens the full **F1** panel without resuming.
+
+**Settings → Controller** and **F1 → Controller** share the same
+[stick settings](docs/Input.md#campaign-controller-settings). Mouse
+sensitivity stays under **F1 → Keyboard & Mouse**. Classic keeps the
+original two-choice pause screen.
 
 ### Widescreen
 

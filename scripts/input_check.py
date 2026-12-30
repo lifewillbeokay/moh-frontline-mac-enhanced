@@ -93,6 +93,19 @@ def instrument(name, source):
         )
     if name == "input":
         anchor = "        NativeTakeInput(dev, dev == 0 && Playing(), &s_native[dev]);"
+        axis = "        ApplyNativeInput(this, dev, events);"
+        source = replace_once(
+            source,
+            axis,
+            axis
+            + r"""
+        // Replay mapped horizontal and vertical stick values in both builds.
+        extern int testTick;
+        if (dev == 0 && testTick >= 890 && testTick < 910) {
+            events[9].value = testTick < 900 ? 32 : -32;
+            events[10].value = testTick < 900 ? -16 : 16;
+        }""",
+        )
         return (
             CLOCK
             + PULSES
@@ -125,6 +138,8 @@ def run(module, mode, runner=RUNNER):
     env = {
         k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
     }
+    if not mode.startswith("classic"):
+        env["FE_MISSION"] = "1"
     if mode in ("on", "hold"):
         env["FE_PREVIEW"] = "1"
     if mode == "hold":
@@ -193,6 +208,8 @@ def gameplay(log):
         raise ValueError("Incomplete 1800-tick replay")
     if states[749][2:5] == states[874][2:5] or states[1578][7] == states[-1][7]:
         raise ValueError("Expected both movement and a live shot")
+    if any(aims[888][axis] == aims[898][axis] for axis in (1, 2)):
+        raise ValueError("Expected stick movement on both axes")
     return states, aims
 
 
