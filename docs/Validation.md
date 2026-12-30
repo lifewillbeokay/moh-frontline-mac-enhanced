@@ -298,8 +298,8 @@ and console parity all need further testing.
 The Enhanced app uses the interpolation and rear-channel fixes from
 [Chocoguy's earlier mixer](https://github.com/chocoguy/FrontlineRewritten/commit/537d4823e649d480059d1be9c1658f4d5e317478).
 Classic retains the low 32 bits of the interpolation product and its
-two-channel output. Neither path changes the 32 kHz clock, voice positions,
-callbacks, effects or save layout.
+two-channel output. Both apps retain the 32 kHz clock, the game's effects
+and the same save layout.
 
 Run `python3 -m unittest discover -s tests -p test_mixer.py -v` without
 game data. It compares every fractional position for 49 endpoint pairs
@@ -315,3 +315,45 @@ the signed 32-bit range. All 240,027 nonzero rear samples on Omaha Beach
 went to both channels at −3 dB each. Both Stereo runs had silent rear buses.
 These are internal sample checks. Listening on speakers remains a separate
 test.
+
+### Output peaks and missed audio updates
+
+Enhanced uses [Chocoguy's stereo limiter](https://github.com/chocoguy/FrontlineRewritten/blob/5ca3f6afdb80f3cd696253ef735341c981674c01/platform/src/audio_limiter.h)
+after the software mix and rear return, before conversion to 16-bit audio.
+The left and right channels share one gain. The delay is 47 samples
+(1.47 ms). Both profiles keep Classic gameplay. Classic retains its hard
+clipping. Set `FRONTLINE_LIMITER=off` at launch to bypass the limiter for
+comparison.
+
+Each 5 ms request wakes the game's audio worker. When several arrive
+together, [Enhanced](../apple/AudioTiming.hpp) lets the worker finish a fresh
+mix before servicing the next one. It keeps the original 200 Hz mixer and
+100 Hz sound updates. The callback still runs on the game side. Neither the
+timer nor the Core Audio thread runs game code. Restoring a save state
+clears pending work, limiter history and queued output.
+
+The output normally starts with 50 ms buffered. Near exhaustion it fades
+out over 2 ms. Playback can resume with one device request plus 10 ms in
+reserve and fades back in. A stall longer than the buffered audio can
+still leave a gap. These fixes cannot repair distortion already present
+in individual sounds.
+
+Run the queue and fade tests without game data. After building locally,
+run the limiter and in-game checks as well.
+
+```sh
+python3 -m unittest discover -s tests -p test_audio_timing.py -v
+cmake --build .build/mac --target frontline_limitertest
+.build/mac/tests/limitertest/frontline_limitertest
+python3 scripts/audio_check.py
+```
+
+The [bunker test](../scripts/audio_check.py) builds a temporary game
+module and card, then requests forward movement and fire. It stalls the
+game side for 25, 45, 80 and 147 ms while the timer continues. It checks
+how many times the driver reads the same completed mix, even when two
+successive blocks could naturally sound alike. In a local run, Classic
+reused 98 blocks in 2,400 reads. Enhanced reused zero and completed
+1,200 sound-server updates. Enhanced reached 1.82× full scale before
+limiting and zero output samples reached the 16-bit limits. Combat and
+timing vary between runs. This check runs without a physical output device.
