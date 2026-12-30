@@ -82,6 +82,7 @@ and other unmapped screens.
 | Action | Default |
 | --- | --- |
 | Open or close Settings | **F1** or **⌘,** |
+| Quick save / load in Enhanced | **F5** / **F8** |
 | Show FPS and frame time | **F9** |
 | Browse menus / select / back / Start | Arrow keys / Return / Esc / Space |
 | Move / walk | WASD / hold Left Shift |
@@ -102,8 +103,19 @@ before the game updates your aim. Shots still follow the game’s timing.
 Press **F1** for Settings or choose **View → Display Settings…** for
 picture options. Opening Settings during play requests a pause. Resume
 through the game’s pause menu. Controls and the FPS counter update
-immediately. Picture changes take effect on restart. **Save before
-choosing Restart Game…** to avoid losing progress.
+immediately. Picture changes take effect on restart. Finish a stage and save to the campaign card before
+choosing **Restart Game…** to keep your progress.
+
+### Quick save in Enhanced
+
+Press **F5** to keep your exact place in a single-player stage. **F8** goes
+back to it, even after a death and retry. On a Mac keyboard you may need
+**fn**. Both actions are also in the **Game** menu. Saving again replaces
+the previous quick save. Loading discards play since that save.
+
+**These saves last only for the current stage.** Leaving it, restarting
+the app or quitting clears them. They never write to the campaign card.
+See [how this was tested](docs/States.md).
 
 ### Campaign pause menu
 

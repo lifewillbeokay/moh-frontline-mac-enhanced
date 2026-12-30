@@ -191,6 +191,7 @@ def run(args, path):
             FRONTLINE_PERF="1",
             FE_SMOKE="1",
             FE_BENCHMARK="1",
+            FE_MISSION="1",
             FRONTLINE_RESOLUTION="480" if args.scene == "parity" else "1440",
             FRONTLINE_WIDESCREEN="16:10",
             FRONTLINE_HFR_RATE=str(args.hz),

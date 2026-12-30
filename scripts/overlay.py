@@ -7,6 +7,7 @@ from pathlib import Path
 from bodies import integrate_bodies
 from enhancements import integrate_enhancements
 from interaction import integrate_interaction
+from states import integrate_states
 from mission import integrate_mission
 from performance import integrate_performance
 from widescreen import integrate
@@ -285,6 +286,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     integrate_enhancements(edit, files, ROOT)
     integrate_interaction(edit, files, ROOT)
     integrate_mission(edit, files, ROOT)
+    integrate_states(edit, files, ROOT)
     return files
 
 
