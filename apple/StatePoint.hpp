@@ -1,12 +1,13 @@
 // One rendezvous, on the main game stack between completed mission frames.
 // The host owns requests and snapshots, so a load cannot replay its own request.
-#include "game/bsbifunc.h"
 
 extern "C" bool EnhancedMissionEnabled();
 extern "C" void FEStateLevel(bool);
 extern "C" int FEStateRequest();
 extern "C" int FEStateStamp(int);
 extern "C" int FEStateTransfer(int, bool);
+
+extern void StateNotice(const char*, bool loaded);
 
 namespace states {
 static int pending, retries;
@@ -49,11 +50,11 @@ static void point() {
     const int slot = (load ? -command : command) - 1;
     CPlayerObject* player = g_scene.GetPlayer(0);
     if (load && FEStateStamp(slot) < 0) {
-        DisplayHintText("No quick save");
+        StateNotice(slot ? "Empty slot" : "No quick save", false);
         return;
     }
     if (!load && (!player || player->m_dead || player->m_deathTime > 0)) {
-        DisplayHintText("Cannot save now");
+        StateNotice("Cannot save now", false);
         return;
     }
     Preferences prefs;
@@ -64,6 +65,16 @@ static void point() {
     }
     pending = retries = 0;
     if (result == 1 && load) prefs.apply();
-    DisplayHintText(result == 1 ? (load ? "Quick loaded" : "Quick saved") : "State unavailable");
+    const char* message = slot ? (load ? "State loaded" : "State saved")
+                               : (load ? "Quick loaded" : "Quick saved");
+    StateNotice(result == 1 ? message : "State unavailable", result == 1 && load);
 }
 } // namespace states
+
+// Pause controls execute on the game thread. Host shortcuts use the atomic
+// mailbox instead, with both routes consumed by point() after rendering.
+void SelectState(int slot, bool load) {
+    if (!states::enabled() || slot < 0 || slot > 5) return;
+    states::pending = load ? -slot - 1 : slot + 1;
+    states::retries = 0;
+}

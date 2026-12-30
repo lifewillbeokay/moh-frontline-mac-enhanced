@@ -1,5 +1,6 @@
 #pragma once
 #include "MenuTargets.hpp"
+#include "game/bsbifunc.h"
 #include "ea/sys/fontdraw.h"
 #include "stdio.h"
 
@@ -11,8 +12,15 @@ extern "C" void EnhancedStickEdit(int, int);
 extern bool EnhancedStageSave();
 extern void EnhancedConfirmRestore();
 
+extern "C" int FEStateStamp(int);
+extern void SelectState(int slot, bool load);
+
 namespace mission {
-enum Page { Main, Settings, Controller, Restart, Load, Quit, Unavailable };
+enum Page { Main, Settings, Controller, Restart, Load, Quit, Unavailable,
+            States, SaveList, LoadList, Overwrite, Recall };
+static int selection;
+static const char* notice;
+static int noticeFrames;
 static Page page;
 static int row;
 static bool stickReady;
@@ -28,18 +36,25 @@ inline int objectiveStep() {
     return 168 / (n < 14 ? n : 14);
 }
 inline bool options() { return page == Settings || page == Controller; }
-inline bool confirming() { return page == Restart || page == Load || page == Quit; }
-inline int count() { return page == Main ? 5 : options() ? 7 : confirming() ? 2 : 1; }
+inline bool slots() { return page == SaveList || page == LoadList; }
+inline bool confirming() { return page == Restart || page == Load || page == Quit || page == Overwrite || page == Recall; }
+inline int count() {
+    if (page == Main) return 6;
+    if (page == States) return 3;
+    if (options() || slots()) return 7;
+    return confirming() ? 2 : 1;
+}
 inline int spacing() {
-    if (page == Main) return theObjectiveList.m_count > 5 ? 26 : 31;
-    return options() ? 35 : 34;
+    if (page == Main) return theObjectiveList.m_count > 5 ? 22 : 26;
+    return options() || slots() ? 35 : 34;
 }
 inline int top() {
-    if (page == Main) return 363 - 4 * spacing();
-    return options() ? 140 : 252;
+    if (page == Main) return 363 - 5 * spacing();
+    return options() || slots() ? 140 : 252;
 }
 inline int token() { return 500 + page; }
 inline void enter(Page next, int cursor = 0) {
+    noticeFrames = 0;
     page = next;
     stickReady = false;
     row = cursor;
@@ -58,11 +73,16 @@ inline void back() {
     switch (page) {
     case Main: game(2); break;
     case Controller: enter(Settings, 4); break;
-    case Settings: enter(Main, 3); break;
+    case Settings: enter(Main, 4); break;
+    case States: enter(Main, 3); break;
+    case SaveList: enter(States); break;
+    case LoadList: enter(States, 1); break;
+    case Overwrite: enter(SaveList, selection); break;
+    case Recall: enter(LoadList, selection); break;
     case Restart: enter(Main, 1); break;
     case Load:
     case Unavailable: enter(Main, 2); break;
-    case Quit: enter(Main, 4); break;
+    case Quit: enter(Main, 5); break;
     }
 }
 
@@ -88,15 +108,33 @@ inline void adjust(int direction) {
     }
 }
 
+inline void show(const char* text) {
+    notice = text;
+    noticeFrames = 120;
+}
+
 inline void choose() {
     if (page == Main) {
         switch (row) {
         case 0: game(2); break;
         case 1: enter(Restart); break;
         case 2: enter(EnhancedStageSave() ? Load : Unavailable); break;
-        case 3: enter(Settings); break;
-        case 4: enter(Quit); break;
+        case 3: enter(States); break;
+        case 4: enter(Settings); break;
+        case 5: enter(Quit); break;
         }
+    } else if (page == States) {
+        if (row == 2) back();
+        else enter(row ? LoadList : SaveList);
+    } else if (slots()) {
+        if (row == 6) {
+            back();
+            return;
+        }
+        selection = row;
+        if (FEStateStamp(row) >= 0) enter(page == SaveList ? Overwrite : Recall);
+        else if (page == LoadList) show("Empty slot");
+        else SelectState(selection, false);
     } else if (options()) {
         if (row == 6) back();
         else if (page == Settings && row == 4) enter(Controller);
@@ -106,6 +144,10 @@ inline void choose() {
         } else adjust(1);
     } else if (row == 0) {
         back(); // No is always the initial choice.
+    } else if (page == Overwrite || page == Recall) {
+        bool load = page == Recall;
+        back();
+        SelectState(selection, load);
     } else if (page == Restart) {
         game(2);
         g_uiGameState |= GAMESTATE_LEVEL_DONE; // take the original retry path
@@ -126,7 +168,7 @@ inline void update() {
         return;
     }
     if (action == pointer::Choose || action == pointer::Move) {
-        const int left = options() ? 94 : 175;
+        const int left = (options() || slots()) ? 94 : 175;
         if (!p.inside(left, top() - 4, 640 - left, top() - 4 + spacing() * count())) return;
         row = int(p.y - top() + 4) / spacing();
         if (action == pointer::Choose) {
@@ -154,9 +196,13 @@ inline void update() {
 }
 
 inline const char* label(int i) {
-    static const char* main[] = {"RESUME", "RESTART MISSION", "LOAD LAST SAVE", "SETTINGS", "QUIT MISSION"};
+    static const char* main[] = {"RESUME", "RESTART MISSION", "LOAD LAST SAVE", "SAVE STATES", "SETTINGS", "QUIT MISSION"};
     static const char* prefs[] = {"Subtitles", "Sound Effects", "Music", "Crosshair", "Controller", "Mac Settings", "Back"};
     static const char* pad[] = {"Look Speed", "Aim Speed", "Scope Speed", "Dead Zone", "Invert Vertical", "Reset to Defaults", "Back"};
+    static const char* actions[] = {"SAVE STATE", "LOAD STATE", "BACK"};
+    static const char* names[] = {"Quick", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Back"};
+    if (page == States) return actions[i];
+    if (slots()) return names[i];
     if (page == Main) return main[i];
     if (page == Settings) return prefs[i];
     if (page == Controller) return pad[i];
@@ -165,6 +211,11 @@ inline const char* label(int i) {
 }
 inline const char* heading() {
     switch (page) {
+    case States: return "SAVE STATES";
+    case SaveList: return "SAVE STATE";
+    case LoadList: return "LOAD STATE";
+    case Overwrite: return "Overwrite this state?";
+    case Recall: return "Load this state?";
     case Settings: return "SETTINGS";
     case Controller: return "CONTROLLER";
     case Restart: return "Restart this mission?";
@@ -176,7 +227,11 @@ inline const char* heading() {
 }
 
 inline void value(int i, char* buffer) {
-    if (page == Controller && i < 5) {
+    if (slots() && i < 6) {
+        const int t = FEStateStamp(i);
+        if (t < 0) sprintf(buffer, "Empty");
+        else sprintf(buffer, "%02d:%02d:%02d", t / 10000, t / 100 % 100, t % 100);
+    } else if (page == Controller && i < 5) {
         int n = EnhancedStickGet(i);
         if (i == 4) sprintf(buffer, "%s", n ? "On" : "Off");
         else sprintf(buffer, "%d%%", n);
@@ -201,10 +256,12 @@ inline void draw(CFont* fallback) {
     font->SetScale(1, 1);
     if (page != Main) {
         font->SetColor(white);
-        centered(320, options() ? 100 : 169, heading());
+        centered(320, options() || slots() ? 100 : 169, heading());
+        if (page == States) centered(320, 207, "Cleared when you leave the stage");
         if (confirming() && fallback) {
             fallback->SetColor(CColor(127, 127, 127, 128));
-            const char* warning = "Unsaved progress will be lost.";
+            const char* warning = page == Overwrite ? "The previous state will be lost." :
+                                  "Unsaved progress will be lost.";
             float x, y, w, h;
             FONT_getrecta(fallback->m_font, warning, &x, &y, &w, &h);
             fallback->DrawText(320 - w / 2, 210, warning);
@@ -213,14 +270,14 @@ inline void draw(CFont* fallback) {
     for (int i = 0; i < count(); ++i) {
         const int y = top() + i * spacing();
         font->SetColor(i == row ? gold : grey);
-        if (options()) {
+        if (options() || slots()) {
             if (i == row) font->DrawText(95, y, ">");
             font->DrawText(118, y, label(i));
             char text[20] = {};
             value(i, text);
             if (text[0]) {
                 centered(462, y, text);
-                if (i == row) {
+                if (i == row && !slots()) {
                     centered(407, y, "<");
                     centered(518, y, ">");
                 }
@@ -231,9 +288,20 @@ inline void draw(CFont* fallback) {
             centered(320, y, selected);
         } else centered(320, y, label(i));
     }
+    if (noticeFrames > 0) {
+        --noticeFrames;
+        font->SetColor(gold);
+        centered(320, 386, notice);
+    }
     menuFont = nullptr;
 }
 } // namespace mission
+
+void StateNotice(const char* text, bool loaded) {
+    if (loaded) mission::reset();
+    if (g_Pause.m_paused) mission::show(text);
+    else DisplayHintText(text);
+}
 
 bool EnhancedPauseActive() {
     return mission::enabled() && g_Pause.m_paused;
