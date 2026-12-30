@@ -13,6 +13,18 @@ enum ProfileCheck {
             precondition(enhanced.dimensions == "\(valid * 640) × \(valid * 448)")
         }
         let defaults = Picture(classic: false, requested: 0, antialias: false)
+        precondition(defaults.anisotropy == 1)
+        for value in [-2, 0, 1, 2, 3, 4, 8, 16, 32] {
+            for metal in [false, true] {
+                let enhanced = Picture(classic: false, requested: 3, antialias: true,
+                                       accelerate: metal, filter: value)
+                let classic = Picture(classic: true, requested: 3, antialias: true,
+                                      accelerate: metal, filter: value)
+                precondition(enhanced.anisotropy == ([2, 4, 8, 16].contains(value) ? value : 1))
+                precondition(enhanced.metalMeshes == metal && enhanced.samples == 4)
+                precondition(classic.anisotropy == 1 && !classic.metalMeshes)
+            }
+        }
         precondition(defaults.metalMeshes)
         precondition(!Picture(classic: false, requested: 3, antialias: false,
                               accelerate: false).metalMeshes)

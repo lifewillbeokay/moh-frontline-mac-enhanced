@@ -9,6 +9,7 @@ enum Profile {
     static let aspectKey = "campaignAspect"
     static let hudKey = "centerHUD"
     static let meshKey = "metalMeshes"
+    static let filterKey = "anisotropy"
     static let aaKey = "multisampling"
     static let fpsKey = "showFrameRate"
 
@@ -33,8 +34,10 @@ enum Profile {
                               antialias: defaults.bool(forKey: aaKey),
                               aspect: CampaignAspect(rawValue: defaults.string(forKey: aspectKey) ?? "") ?? .original,
                               centerHUD: defaults.bool(forKey: hudKey),
-                              accelerate: defaults.object(forKey: meshKey) as? Bool ?? true)
+                              accelerate: defaults.object(forKey: meshKey) as? Bool ?? true,
+                              filter: defaults.integer(forKey: filterKey))
         if !classic { updateLook() }
+        EnhancedConfigure(!classic, Int32(picture.anisotropy))
         FrontlineSetGameMode(Int32(FrontlineModeClassic))
         FrontlineSetRenderLines(Int32(picture.lines))
         FrontlineSetMsaa(Int32(picture.samples))
@@ -132,6 +135,7 @@ struct SetupView: View {
     @AppStorage(Profile.aspectKey) private var aspect: CampaignAspect = .original
     @AppStorage(Profile.hudKey) private var centered = false
     @AppStorage(Profile.meshKey) private var accelerate = true
+    @AppStorage(Profile.filterKey) private var filter = 1
     @AppStorage(Profile.aaKey) private var aa = false
     @AppStorage(Profile.fpsKey) private var fps = false
     @Environment(\.openSettings) private var openSettings
@@ -139,7 +143,7 @@ struct SetupView: View {
 
     private var picture: Picture {
         Picture(classic: Profile.classic, requested: scale, antialias: aa,
-                aspect: aspect, centerHUD: centered, accelerate: accelerate)
+                aspect: aspect, centerHUD: centered, accelerate: accelerate, filter: filter)
     }
 
     var body: some View {
@@ -186,6 +190,12 @@ struct SetupView: View {
                         }
                         Toggle("Accelerate geometry with Metal", isOn: $accelerate)
                             .help("Use the GPU for mesh transforms and original lighting. Turn off to compare the Classic rendering path.")
+                        Picker("Anisotropic filtering", selection: $filter) {
+                            ForEach(Picture.filters, id: \.self) { n in
+                                Text(n == 1 ? "Original" : "\(n)×").tag(n)
+                            }
+                        }
+                        .help("Keep distant textures sharp at shallow angles. Original keeps the GameCube filtering.")
                         Toggle("Smooth edges with 4× MSAA", isOn: $aa)
                     }
                     Toggle("Show FPS and frame time", isOn: $fps)
