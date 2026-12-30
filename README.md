@@ -31,6 +31,10 @@ disc image**. The repository contains no game data or ready-to-play app.
 - **[Persistent bodies](docs/PersistentBodies.md).** Fallen enemies can stay
   visible while their area is loaded. These copies have no collision, AI
   or pickups. Allies and scripted beach casualties keep their original fades.
+- **[Companions in doorways](docs/Validation.md#companion-recovery).**
+  Keep walking into a stationary roaming ally for about 1.25 seconds.
+  If there's space, he'll try to move aside. Soldiers in combat, on
+  scripted walks or holding cover keep their orders.
 - **[Enemy fire and cover](docs/Validation.md#enemy-fire-and-filtering).**
   When an enemy’s gun sticks through a solid door or wall, the shot starts
   on the shooter’s side so it can hit the cover. The game’s original rules
@@ -219,8 +223,8 @@ review `git diff --cached` and run `python3 scripts/check_tree.py`.
   and the campaign replay tests.
 - **[Rising Sun Enhanced](https://github.com/lifewillbeokay/moh-rising-sun-mac-enhanced)**
   provided the model for the two Mac editions, in-game Settings, mouse
-  preview, persistent bodies and controller rumble. We also adapted its
-  source tree check.
+  preview, persistent bodies, companion recovery and controller rumble.
+  We also adapted its source tree check.
 - **Chris Sotraidis’s** [BlueWake](https://github.com/chrissotraidis/bluewake),
   [MeleePad](https://github.com/chrissotraidis/meleepad) and
   [SunPad](https://github.com/chrissotraidis/sunpad) inspired the local build

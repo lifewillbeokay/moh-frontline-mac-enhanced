@@ -30,6 +30,71 @@ tests, CPU and GPU timings, the pixel comparison and the optional GCI
 fixture. For the separate smoke checks below, add `--metal` to exercise
 the Enhanced mesh path. Without the flag they use GX at the chosen scale.
 
+## Companion recovery
+
+The original game can enable pushing within map triggers. An ally still
+has a 1 m collision radius against the player's 0.4 m capsule. The same
+soldier uses a smaller radius against scenery. A visible gap beside his
+shoulder can therefore be impassable.
+
+Enhanced checks contact once per simulation update before solving velocity.
+It waits for 75 game ticks of directed pressure with no more than 12 cm
+of movement by either character. Only the roaming scripts `AlliedSoldier_A`
+and `AlliedBuddy` in their idle or search states qualify. A target, cover,
+movement order, mount or scripted attachment takes priority. This can
+also help in a tight passage without an actual door object.
+
+The ally tries to move to the side, stepping out of the opening first
+if necessary. He can take a shorter step in limited space. The game checks
+the floor, scenery, solid objects and nearby actors before moving, then
+rechecks each increment. There are at most two attempts per stall. The
+change supplies a brief horizontal velocity to the original collision
+solver. It leaves animation selection, weapons, mission scripts, push
+triggers and collision sizes alone. Classic and multiplayer skip recovery.
+
+### Reproduce the check
+
+After building, run `python3 scripts/companion_check.py`. The private module
+replays Seaside Stowaway with the enemy hit fixture from the body tests.
+It places the player in a synthetic one-metre opening beside a live ally
+and holds forward for 210 updates. Each run has its own temporary card.
+The control skips only the recovery call. The probes and extra geometry
+are absent from both apps.
+
+| Observation | Control | Enhanced |
+| --- | --- | --- |
+| First contact | 3535 | 3535 |
+| First recovery step | None | 3609 |
+| Player passed the ally | Still blocked at 3739 | 3653 |
+
+The paired fixed-step runs matched 3,608 player samples before the step
+and 40 prior actor events. Health, weapon slot, ammunition, soldier and
+enemy counts and objective flags matched through update 3739. Adding
+a solid panel prevented recovery despite 205 contact updates.
+
+### Offscreen timing
+
+The timed runs use fixed input and switch back to the normal clock at
+update 3300. This pair used 3× Metal, 2160 × 1344, MSAA off and a 60 Hz
+offscreen target. FPS counts distinct frames. Gaps are milliseconds.
+
+| Window | Recovery | FPS | Repeats | p99 gap | Longest gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Doorway, updates 3500–3738 | Off | 60.00 | 0 | 16.76 | 19.22 |
+| Doorway, updates 3500–3738 | On | 60.00 | 0 | 16.74 | 16.79 |
+| Full sample, updates 3350–3899 | Off | 59.57 | 4 | 17.35 | 55.37 |
+| Full sample, updates 3350–3899 | On | 59.57 | 4 | 16.93 | 52.88 |
+
+Each run advanced 553 game ticks in 553 retraces. The most expensive
+recovery call took 0.204 ms. Both full samples exceeded the 50 ms gap
+limit. The longest gaps ended at update 3756 in the control and 3464
+with recovery, outside the staged encounter. The timed check reports
+both windows and fails if either Enhanced window misses the target.
+Another Enhanced run averaged 59.78 FPS across the full sample with
+two repeated frames during passage. These tests establish no guarantee
+of a locked frame rate. The exact reported doorway and other missions
+still need playtesting.
+
 ## Persistent bodies
 
 [Persistent bodies](PersistentBodies.md) describes the controlled Seaside
