@@ -168,9 +168,11 @@ and restart to compare the same scene at the same resolution.
 
 ## Current status
 
-- A [135-second D-Day replay](docs/Performance.md#d-day-measurements-with-six-slots-populated)
-  on a 16 GB M1 Mac averaged **58.56 distinct FPS** at 3×, 16:10 with GPU
-  particles, MSAA off and all save slots filled. Occasional hitches remain.
+- The [Mac window test](docs/Performance.md#mac-window-timing) delivered
+  **59.94 distinct FPS** over 135 seconds of D-Day on a 16 GB M1 at 3×,
+  16:10, MSAA off and all six slots filled. The original game clock needs
+  about one repeated frame every 17 seconds on a 60 Hz display. System
+  load and more demanding scenes can still cause hitches.
 - Across [60 synthetic mouse movements](docs/Input.md#synthetic-response-test),
   turns reached the renderer **one or two updates earlier**. Aim, position,
   health, ammo and objectives matched the previous build across 1,800
