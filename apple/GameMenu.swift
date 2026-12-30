@@ -153,6 +153,15 @@ struct FrontlineCommands: Commands {
             Button(menu.visible ? "Close Settings" : "Settings…") { menu.toggle() }
                 .keyboardShortcut(KeyEquivalent("\u{F704}"), modifiers: [])
                 .disabled(!menu.ready)
+            if !Profile.classic {
+                Divider()
+                Button("Quick Save") { EnhancedQuick(false) }
+                    .keyboardShortcut(KeyEquivalent("\u{F708}"), modifiers: [])
+                    .disabled(!menu.ready || menu.visible)
+                Button("Quick Load") { EnhancedQuick(true) }
+                    .keyboardShortcut(KeyEquivalent("\u{F70B}"), modifiers: [])
+                    .disabled(!menu.ready || menu.visible)
+            }
         }
         CommandGroup(after: .toolbar) {
             Button("Display Settings…") { menu.display() }.disabled(!menu.ready)
