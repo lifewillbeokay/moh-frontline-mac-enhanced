@@ -101,7 +101,7 @@ extern "C" bool FEBodyValid(const void* actor, const float* pos, int team, int s
 
 extern "C" bool FEBodyBegin(const void* actor, const float* pos, int update, float elapsed,
                             float duration) {
-    if (!scene || duration <= 0)
+    if (!scene || !std::isfinite(duration) || duration <= 0)
         return false;
     Actor* a = cache.find(Key(actor));
     if (!a || !a->floor || a->marked)
@@ -111,8 +111,10 @@ extern "C" bool FEBodyBegin(const void* actor, const float* pos, int update, flo
         hold = true;
         return true;
     }
-    // Wait for a settled animation but never restore a partly transparent body.
-    if (elapsed > 0.5f * duration || elapsed < 0.15f * duration)
+    // A brief view before turning away may be our only chance to sample.
+    // finishCaptures still requires two complete, matching poses. Never
+    // start a new capture once the original has begun turning transparent.
+    if (!(elapsed >= 0 && elapsed <= 0.5f * duration))
         return false;
     Pending* slot = nullptr;
     for (auto& p : pending) {
