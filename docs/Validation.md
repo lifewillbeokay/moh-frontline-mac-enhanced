@@ -24,6 +24,29 @@ tests, CPU and GPU timings, the pixel comparison and the optional GCI
 fixture. For the separate smoke checks below, add `--metal` to exercise
 the Enhanced mesh path. Without the flag they use GX at the chosen scale.
 
+## Persistent bodies
+
+[Persistent bodies](PersistentBodies.md) describes the controlled Seaside
+route. Its fixed-step replay compares game state and event timing. A
+separate real-time run measures frame delivery with up to 16 visible
+copies. The profile checks cover the default, Metal dependency and
+Classic exclusion.
+
+## Mac settings checks
+
+The two Mac apps opened straight into the game. Enhanced opened its
+in-game panel from F1 and **View → Display Settings…**. Command + comma
+closed the panel. The Display tab showed the saved aspect, scale, HUD
+position, Metal, filtering and MSAA settings. Changing persistent bodies
+offered a restart with a warning about unsaved progress. After restarting
+at the opening credits, the setting was still on and the restart prompt
+was gone. Classic showed a fixed 640 × 448 picture and Classic slot A.
+Both signed bundles contained the reviewed helmet icon.
+
+The source suite passed 25 tests, including a check that the panel asks
+for a pause only once when play begins. Resume during a mission and
+controller rebinding with a physical device still need a playthrough.
+
 ## Local Metal checks
 
 [Build both apps](../README.md#build-and-play) first. The headless runner
@@ -180,9 +203,9 @@ for the rendering details.
 
 ## Manual route for the next check
 
-1. Open Enhanced in Finder, leave 3× selected and enable the counter. Click
-   Play. Use the arrows and Return to start a new game. The US revision
-   and profile should be visible in setup.
+1. Open Enhanced in Finder. In **F1 → Display**, check the profile and
+   select 3×. Restart if prompted. Enable the counter with F9.
+   Use the arrows and Return to start a new game.
 2. Wait until you can leave the landing craft. Release all keys, walk,
    stop and turn. Verify that WASD responds independently of mouse motion.
    Confirm gunfire with ammo loss once equipped. Check reload and pause.

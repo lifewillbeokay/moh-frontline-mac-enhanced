@@ -4,6 +4,7 @@ import filecmp
 import shutil
 from pathlib import Path
 
+from bodies import integrate_bodies
 from enhancements import integrate_enhancements
 from performance import integrate_performance
 from widescreen import integrate
@@ -201,17 +202,19 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     )
 
     app = MAC + "FrontlineApp.swift"
-    edit(app, 'Window("Frontline Rewritten", id:', "Window(Profile.title, id:")
-    edit(
-        app,
-        ".defaultSize(width: 960, height: 720)",
-        """.defaultSize(width: 880, height: 660)
-        .commands { FrontlineCommands() }""",
+    # Keep the upstream disc chooser, card locations and game startup.
+    # Both ordinary opens and level relaunches use the same single entry.
+    source = (BASE / app).read_text()
+    files[app] = (
+        source[: source.index("@main")]
+        + source[source.index("@MainActor\nfinal class AppDelegate") :]
     )
     edit(
         app,
-        "            GameView()",
-        "            GameView().overlay(alignment: .topLeading) { FrameMeter() }",
+        "if Game.isRelaunch && !Game.start() {",
+        """if Game.start() {
+            GameMenu.shared.ready = true
+        } else {""",
     )
     edit(
         app,
@@ -225,41 +228,58 @@ extern "C" uint64_t EnhancedFrameCount(void) {
         """let candidates: [String?] = [
             Profile.installedDisc,""",
     )
+    renderer = MAC + "Renderer.swift"
     edit(
-        MAC + "Renderer.swift",
-        "        // Rewritten's field of view follows the Settings window as it changes.\n        Settings.applyLive(.standard)",
-        "",
+        renderer,
+        """            view.updateCapture(playing: FrontlineIsPlaying())
+            input.sendKeyboardMouse(focused: view.focused)
+        }
+        controllers.update()
+        // Rewritten's field of view follows the Settings window as it changes.
+        Settings.applyLive(.standard)""",
+        """            let menu = GameMenu.shared
+            let blocked = menu.visible || !view.focused
+            let playing = FrontlineIsPlaying()
+            menu.pauseIfNeeded(playing)
+            view.updateCapture(playing: playing && !blocked)
+            input.sendKeyboardMouse(focused: !blocked)
+            if controllers.holdInput != blocked { controllers.holdInput = blocked }
+        }
+        controllers.update()""",
     )
-    # Retain the existing keyboard, raw mouse and controller editors.
-    prefs = MAC + "Settings.swift"
-    s = (BASE / prefs).read_text()
-    s = (
-        s[: s.index("    @AppStorage(Settings.fieldOfView)")]
-        + s[s.index("    @State private var showingPadBindings") :]
+    # The key that dismisses the menu must be released before gameplay.
+    keys = MAC + "Input.swift"
+    edit(
+        keys,
+        "    func sendKeyboardMouse(focused: Bool) {",
+        """    private var awaitRelease = false
+    func sendKeyboardMouse(focused: Bool) {
+        if !focused { awaitRelease = true }""",
     )
-    s = (
-        s[: s.index('            Section("View")')]
-        + s[s.index('            Section("Mouse")') :]
+    edit(
+        keys,
+        "        var look = SIMD2<Float>.zero",
+        """        if focused && awaitRelease {
+            awaitRelease = actions != 0
+            actions = 0
+        }
+        var look = SIMD2<Float>.zero""",
     )
-    files[prefs] = s[: s.index("    private var fieldOfViewNote")].rstrip() + "\n}\n"
 
-    edit(
-        prefs,
-        "            ControlsSection()",
-        """            if !Profile.classic {
-                LookSection()
-            }
-            ControlsSection()""",
-    )
+    # Keep both native binding editors. Settings is an overlay in the game window.
+    prefs = MAC + "Settings.swift"
+    source = (BASE / prefs).read_text()
+    files[prefs] = source[: source.index("struct SettingsView: View")]
     edit(
         "apps/macos/CMakeLists.txt",
         "    Sources/SetupView.swift",
-        "    Sources/SetupView.swift\n    Sources/Profile.swift",
+        "    Sources/GameMenu.swift\n    Sources/Profile.swift",
     )
-    for name in ("SetupView.swift", "Profile.swift"):
+    for name in ("GameMenu.swift", "Profile.swift"):
         files[MAC + name] = (ROOT / "apple" / name).read_text()
     integrate(edit, files, ROOT)
     integrate_performance(edit, files, ROOT)
+    integrate_bodies(edit, files, ROOT)
     integrate_enhancements(edit, files, ROOT)
     return files
 

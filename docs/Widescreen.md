@@ -4,7 +4,7 @@
 
 ## Which frames change
 
-The app sets one campaign aspect when you press Play. The Apple runtime
+The app sets one campaign aspect at startup. The Apple runtime
 reserves enough space for the wider image at startup. It switches the
 camera and render width together after a single-player level has loaded.
 Movies, the main menu, loading screens and split screen use the original

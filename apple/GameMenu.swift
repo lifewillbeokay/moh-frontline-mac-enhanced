@@ -1,0 +1,377 @@
+import AppKit
+import SwiftUI
+
+enum Profile {
+    @MainActor private(set) static var active: Picture?
+    static let classic = Bundle.main.bundleIdentifier?.hasSuffix(".FrontlineClassic") == true
+    static let edition = classic ? "Classic" : "Enhanced"
+    static let title = "Frontline " + edition
+    static let scaleKey = "internalScale"
+    static let aspectKey = "campaignAspect"
+    static let hudKey = "centerHUD"
+    static let bodiesKey = "persistentBodies"
+    static let meshKey = "metalMeshes"
+    static let filterKey = "anisotropy"
+    static let aaKey = "multisampling"
+    static let fpsKey = "showFrameRate"
+
+    static var installedDisc: String? {
+        guard let key = Bundle.main.object(forInfoDictionaryKey: "PreparedDisc") as? String,
+              let support = FileManager.default.urls(for: .applicationSupportDirectory,
+                                                      in: .userDomainMask).first else { return nil }
+        return support.appendingPathComponent("Frontline Mac/Discs").appendingPathComponent(key).path
+    }
+
+    static func updateLook() {
+        let d = UserDefaults.standard
+        func value(_ key: String) -> Float {
+            d.object(forKey: key) == nil ? 1 : d.float(forKey: key)
+        }
+        EnhancedSetLook(value("aimGain"), value("scopeGain"))
+    }
+
+    static var saved: Picture {
+        let defaults = UserDefaults.standard
+        return Picture(classic: classic, requested: defaults.integer(forKey: scaleKey),
+                       antialias: defaults.bool(forKey: aaKey),
+                       aspect: CampaignAspect(rawValue: defaults.string(forKey: aspectKey) ?? "") ?? .original,
+                       centerHUD: defaults.bool(forKey: hudKey),
+                       accelerate: defaults.object(forKey: meshKey) as? Bool ?? true,
+                       filter: defaults.integer(forKey: filterKey),
+                       bodies: defaults.bool(forKey: bodiesKey))
+    }
+
+    @MainActor static func apply() {
+        let picture = saved
+        active = picture
+        if !classic { updateLook() }
+        EnhancedConfigure(!classic, Int32(picture.anisotropy))
+        FrontlineSetGameMode(Int32(FrontlineModeClassic))
+        FrontlineSetRenderLines(Int32(picture.lines))
+        FrontlineSetMsaa(Int32(picture.samples))
+        FrontlineSetWidescreen(picture.aspect.ratio)
+        EnhancedSetCenteredHud(picture.centeredHUD)
+        FrontlineSetHighFrameRate(false)
+        FrontlineSetDrawDistance(1)
+        FrontlineSetPictureSize(1)
+        FrontlineSetModernRenderer(picture.metalMeshes)
+        EnhancedSetBodies(picture.persistentBodies)
+        FrontlineSetUnfairAI(false)
+        FrontlineSetFullAutoSpringfield(false)
+        FrontlineSetFieldOfView(70)
+    }
+}
+
+@main
+struct FrontlineApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @ObservedObject private var menu = GameMenu.shared
+
+    var body: some Scene {
+        Window(Profile.title, id: "game") {
+            ZStack {
+                Color.black
+                if menu.ready {
+                    GameView()
+                        .allowsHitTesting(!menu.visible)
+                        .accessibilityHidden(menu.visible)
+                        .overlay(alignment: .topLeading) { FrameMeter() }
+                }
+                if menu.visible { SettingsPanel(menu: menu) }
+            }
+            .frame(minWidth: 640, minHeight: 480)
+        }
+        .defaultSize(width: 880, height: 660)
+        .windowResizability(.contentMinSize)
+        .commands { FrontlineCommands(menu: menu) }
+    }
+}
+
+@MainActor
+final class GameMenu: ObservableObject {
+    static let shared = GameMenu()
+    enum Page: String, CaseIterable {
+        case keys = "Keyboard & Mouse"
+        case pad = "Controller"
+        case display = "Display"
+    }
+    @Published var ready = false
+    @Published private(set) var visible = false
+    @Published var page = Page.keys
+    private var pause = SettingsPause()
+
+    func toggle() { show(!visible) }
+    func display() {
+        page = .display
+        show(true)
+    }
+
+    private func show(_ open: Bool) {
+        guard ready, visible != open else { return }
+        pause.reset()
+        visible = open
+    }
+
+    // Respect a pre-existing game pause. If a level starts under the panel,
+    // pause at the first playable frame. Resume through the game's own menu.
+    func pauseIfNeeded(_ playing: Bool) {
+        if pause.request(visible: visible, playing: playing) {
+            FrontlinePressAction(0, UInt32(FrontlineActionPause))
+        }
+    }
+}
+
+struct FrontlineCommands: Commands {
+    @ObservedObject var menu: GameMenu
+    @AppStorage(Profile.fpsKey) private var showFPS = false
+
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { menu.toggle() }.keyboardShortcut(",", modifiers: .command)
+                .disabled(!menu.ready)
+        }
+        CommandMenu("Game") {
+            Button(menu.visible ? "Close Settings" : "Settings…") { menu.toggle() }
+                .keyboardShortcut(KeyEquivalent("\u{F704}"), modifiers: [])
+                .disabled(!menu.ready)
+        }
+        CommandGroup(after: .toolbar) {
+            Button("Display Settings…") { menu.display() }.disabled(!menu.ready)
+            Toggle("Show FPS and frame time", isOn: $showFPS)
+                .keyboardShortcut(KeyEquivalent("\u{F70C}"), modifiers: [])
+        }
+    }
+}
+
+private struct SettingsPanel: View {
+    @ObservedObject var menu: GameMenu
+    @AppStorage(Settings.pauseInBackground) private var pause = true
+    @AppStorage(Profile.fpsKey) private var fps = false
+    @State private var confirmRestart = false
+    @State private var restartFailed = false
+    @State private var pending = Profile.saved
+    private let gold = Color(red: 0.96, green: 0.79, blue: 0.46)
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.55)
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 42, height: 42)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Profile.title.uppercased()).font(.caption.bold()).tracking(1.2).foregroundStyle(gold)
+                        Text("Settings").font(.title2.bold())
+                    }
+                    Spacer()
+                    Button("Done") { menu.toggle() }
+                        .keyboardShortcut(.cancelAction).controlSize(.large)
+                }
+                .padding(.horizontal, 18).padding(.top, 14)
+                Picker("Settings", selection: $menu.page) {
+                    ForEach(GameMenu.Page.allCases, id: \.self) { page in Text(page.rawValue).tag(page) }
+                }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.large)
+                .padding(.horizontal, 20).padding(.vertical, 13)
+                Divider()
+                Group {
+                    switch menu.page {
+                    case .keys:
+                        KeyboardOptions()
+                    case .pad:
+                        PadBindingsView()
+                    case .display:
+                        Form {
+                            DisplayOptions(pending: $pending)
+                            Section("Game") {
+                                Toggle("Show FPS and frame time", isOn: $fps)
+                                Toggle("Pause in the background", isOn: $pause)
+                                LabeledContent("Memory card", value: Profile.edition + " · Slot A")
+                            }
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .background(.black.opacity(0.17))
+                Divider()
+                HStack {
+                    if Profile.active != pending {
+                        Label("Restart to apply picture changes", systemImage: "arrow.clockwise")
+                            .foregroundStyle(gold)
+                        Spacer()
+                        Button("Restart Game…") { confirmRestart = true }.buttonStyle(.borderedProminent)
+                    } else {
+                        Text("F1 or ⌘,   ·   Settings").foregroundStyle(.secondary)
+                        Spacer()
+                        Text("F9   ·   FPS").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.callout).frame(height: 44).padding(.horizontal, 20)
+            }
+            .frame(maxWidth: 590, maxHeight: 590)
+            .background(Color(red: 0.115, green: 0.145, blue: 0.135))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.18)))
+            .shadow(color: .black.opacity(0.4), radius: 20, y: 8)
+            .padding(18)
+            .tint(gold)
+            .environment(\.colorScheme, .dark)
+        }
+        .alert("Restart Frontline?", isPresented: $confirmRestart) {
+            Button("Cancel", role: .cancel) {}
+            Button("Restart Game", role: .destructive) { restart() }
+        } message: {
+            Text("Unsaved progress will be lost. You can also apply these settings the next time you open Frontline.")
+        }
+        .alert("Restart failed", isPresented: $restartFailed) {
+            Button("OK") {}
+        } message: { Text("Quit and reopen Frontline to apply your changes.") }
+    }
+
+    private func restart() {
+        guard let path = Bundle.main.executablePath, UserDefaults.standard.synchronize() else {
+            restartFailed = true
+            return
+        }
+        // Replace this process so two instances never share a memory card.
+        unsetenv("FRONTLINE_RESTART")
+        // Preserve command-line disc and memory card overrides across restart.
+        _ = execv(path, CommandLine.unsafeArgv)
+        restartFailed = true
+    }
+}
+
+private struct KeyboardOptions: View {
+    @AppStorage(Settings.mouseSensitivity) private var sensitivity = 1.0
+    @AppStorage(Settings.invertMouse) private var invert = false
+
+    var body: some View {
+        Form {
+            Section("Mouse") {
+                Slider(value: $sensitivity, in: 0.1...4) {
+                    Text("Look speed")
+                } minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
+                Toggle("Invert vertical look", isOn: $invert)
+            }
+            if !Profile.classic { LookSection() }
+            ControlsSection()
+        }
+    }
+}
+
+private struct DisplayOptions: View {
+    @Binding var pending: Picture
+    @AppStorage(Profile.scaleKey) private var scale = 3
+    @AppStorage(Profile.aspectKey) private var aspect: CampaignAspect = .original
+    @AppStorage(Profile.hudKey) private var centered = false
+    @AppStorage(Profile.bodiesKey) private var bodies = false
+    @AppStorage(Profile.meshKey) private var accelerate = true
+    @AppStorage(Profile.filterKey) private var filter = 1
+    @AppStorage(Profile.aaKey) private var aa = false
+
+    private var picture: Picture {
+        Picture(classic: Profile.classic, requested: scale, antialias: aa,
+                aspect: aspect, centerHUD: centered, accelerate: accelerate, filter: filter, bodies: bodies)
+    }
+
+    var body: some View {
+        Section {
+            if Profile.classic {
+                LabeledContent("Internal resolution", value: "1×   ·   640 × 448")
+            } else {
+                Picker("Campaign aspect", selection: $aspect) {
+                    ForEach(CampaignAspect.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .help("Widescreen adds more of the world on either side in single player.")
+                if aspect != .original {
+                    Picker("HUD position", selection: $centered) {
+                        Text("Screen edges").tag(false)
+                        Text("4:3 center").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .help("Place the compass, health and ammo at the edges or keep them within the original frame.")
+                }
+                HStack {
+                    Text("Internal resolution")
+                    Spacer()
+                    Text(picture.dimensions).foregroundStyle(.secondary).monospacedDigit()
+                    Picker("Internal resolution", selection: $scale) {
+                        ForEach(1...4, id: \.self) { n in Text("\(n)×").tag(n) }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 190)
+                }
+                Toggle("Accelerate geometry with Metal", isOn: $accelerate)
+                    .help("Use the GPU for mesh transforms and original lighting. Turn off to compare the Classic rendering path.")
+                Toggle("Persistent bodies", isOn: Binding(
+                    get: { picture.persistentBodies },
+                    set: { bodies = $0 }
+                ))
+                    .disabled(!accelerate)
+                    .help(accelerate
+                          ? "Keep fallen enemies visible in loaded areas during the campaign."
+                          : "Turn on Metal geometry to keep fallen enemies visible.")
+                Picker("Anisotropic filtering", selection: $filter) {
+                    ForEach(Picture.filters, id: \.self) { n in
+                        Text(n == 1 ? "Original" : "\(n)×").tag(n)
+                    }
+                }
+                .help("Keep distant textures sharp at shallow angles. Original keeps the GameCube filtering.")
+                Toggle("Smooth edges with 4× MSAA", isOn: $aa)
+            }
+        } header: { Text("Picture") } footer: {
+            if !Profile.classic { Text("Picture changes take effect when you restart the game.") }
+        }
+        .onChange(of: picture, initial: true) { _, value in pending = value }
+    }
+}
+
+struct FrameMeter: View {
+    @AppStorage(Profile.fpsKey) private var enabled = false
+    @State private var sample = FrameSample()
+    @State private var rate: Double?
+
+    var body: some View {
+        if enabled {
+            Text(rate.map { fps in
+                fps > 0 ? String(format: "%.1f FPS   %.1f ms", fps, 1000 / fps) : "0 FPS   — ms"
+            } ?? "— FPS   — ms")
+            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
+            .padding(14)
+            .allowsHitTesting(false)
+            .task {
+                sample = FrameSample()
+                while !Task.isCancelled {
+                    rate = sample.observe(count: EnhancedFrameCount(), now: ProcessInfo.processInfo.systemUptime)
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+        }
+    }
+}
+
+struct LookSection: View {
+    @AppStorage("aimGain") private var aim = 1.0
+    @AppStorage("scopeGain") private var scope = 1.0
+
+    var body: some View {
+        Section("Mouse sensitivity while aiming") {
+            slider("Aim", $aim)
+            slider("Scope", $scope)
+            Button("Reset aim and scope") { aim = 1; scope = 1 }
+        }
+        .onChange(of: aim) { _, value in EnhancedSetLook(Float(value), Float(scope)) }
+        .onChange(of: scope) { _, value in EnhancedSetLook(Float(aim), Float(value)) }
+    }
+
+    private func slider(_ name: String, _ value: Binding<Double>) -> some View {
+        LabeledContent(name) {
+            Slider(value: value, in: 0.25...2, step: 0.05) { Text(name) }.labelsHidden()
+            Text(String(format: "%.2f×", value.wrappedValue)).monospacedDigit().frame(width: 58)
+        }
+    }
+}

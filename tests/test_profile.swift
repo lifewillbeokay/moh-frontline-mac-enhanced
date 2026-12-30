@@ -3,6 +3,14 @@ import Foundation
 @main
 enum ProfileCheck {
     static func main() {
+        var pause = SettingsPause()
+        precondition(!pause.request(visible: false, playing: true))
+        precondition(!pause.request(visible: true, playing: false))
+        precondition(pause.request(visible: true, playing: true))
+        precondition(!pause.request(visible: true, playing: true))
+        pause.reset()
+        precondition(!pause.request(visible: true, playing: false))
+        precondition(pause.request(visible: true, playing: true))
         for requested in 0...5 {
             let classic = Picture(classic: true, requested: requested, antialias: true)
             precondition(!classic.metalMeshes)
@@ -13,6 +21,15 @@ enum ProfileCheck {
             precondition(enhanced.dimensions == "\(valid * 640) × \(valid * 448)")
         }
         let defaults = Picture(classic: false, requested: 0, antialias: false)
+        precondition(defaults.metalMeshes && !defaults.persistentBodies)
+        for classic in [false, true] {
+            for metal in [false, true] {
+                let picture = Picture(classic: classic, requested: 3, antialias: false,
+                                      accelerate: metal, filter: 16, bodies: true)
+                precondition(picture.anisotropy == (classic ? 1 : 16))
+                precondition(picture.persistentBodies == (!classic && metal))
+            }
+        }
         precondition(defaults.anisotropy == 1)
         for value in [-2, 0, 1, 2, 3, 4, 8, 16, 32] {
             for metal in [false, true] {
@@ -25,7 +42,6 @@ enum ProfileCheck {
                 precondition(classic.anisotropy == 1 && !classic.metalMeshes)
             }
         }
-        precondition(defaults.metalMeshes)
         precondition(!Picture(classic: false, requested: 3, antialias: false,
                               accelerate: false).metalMeshes)
         precondition(defaults.scale == 3 && defaults.samples == 1)

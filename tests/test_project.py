@@ -115,6 +115,16 @@ int main() {
                 audit(path, mode, data)
         audit("apple/Main.swift", "100644", b"import Foundation")
 
+    def test_only_packaged_frontline_icon_is_accepted(self):
+        path = "apple/Frontline.icns"
+        data = (ROOT / path).read_bytes()
+        self.assertEqual(data[:4], b"icns")
+        self.assertEqual(int.from_bytes(data[4:8], "big"), len(data))
+        audit(path, "100644", data)
+        for mode, payload in (("100755", data), ("100644", data[:-1])):
+            with self.assertRaises(ValueError):
+                audit(path, mode, payload)
+
     def test_disc_identity_and_executables(self):
         with tempfile.TemporaryDirectory() as directory:
             disc = Path(directory)
