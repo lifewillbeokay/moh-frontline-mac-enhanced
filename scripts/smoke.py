@@ -97,6 +97,16 @@ def validate(text, scale, aa, campaign, aspect="4:3", hud="edges"):
     return len(sized), sum(s[-1] for s in sized)
 
 
+def validate_filter(log, af):
+    samplers = re.findall(r"\[check\] sampler bin=(\d+) af=(\d+) ready=(\d+)", log)
+    if any(
+        int(b) not in (1, 2, 3, 4) or int(n) != af or ok != "1" for b, n, ok in samplers
+    ):
+        raise ValueError("Wrong sampler or failed allocation")
+    if (af == 1 and samplers) or (af > 1 and not any(b == "1" for b, _, _ in samplers)):
+        raise ValueError("Unexpected filtering on the world")
+
+
 def campaign_inputs():
     route = ",".join(f"{n}:A" for n in range(7, 77, 3))
     route += "".join(
@@ -111,6 +121,10 @@ def main():
     p.add_argument(
         "--metal", action="store_true", help="Use Enhanced geometry and pacing"
     )
+    p.add_argument("--anisotropy", type=int, choices=(1, 2, 4, 8, 16), default=1)
+    p.add_argument(
+        "--cover", action="store_true", help="Enable Enhanced enemy projectile checks"
+    )
     p.add_argument("--msaa", action="store_true")
     p.add_argument("--campaign", action="store_true")
     p.add_argument("--aspect", choices=ASPECTS, default="4:3")
@@ -120,6 +134,8 @@ def main():
         p.error("HUD placement needs a widescreen aspect")
     if args.aspect != "4:3" and not args.campaign:
         p.error("Widescreen starts in the campaign. Add --campaign.")
+    if (args.cover or args.anisotropy > 1) and not args.campaign:
+        p.error("Cover and filtering checks need --campaign")
     verify(DISC)
     aa = 4 if args.msaa else 1
     label = f"{args.scale}x-{aa}aa-" + ("campaign" if args.campaign else "boot")
@@ -127,6 +143,10 @@ def main():
         label += "-" + args.aspect.replace(":", "x") + "-" + args.hud
     if args.metal:
         label += "-metal"
+    if args.anisotropy > 1:
+        label += f"-af{args.anisotropy}"
+    if args.cover:
+        label += "-cover"
     path = ROOT / f"{label}.log"
     env = {
         k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
@@ -145,6 +165,8 @@ def main():
             FRONTLINE_MSAA=str(aa),
             FRONTLINE_CARD_A=tmp,
             FE_SMOKE="1",
+            FE_COVER=str(int(args.cover)),
+            FE_ANISOTROPY=str(args.anisotropy),
         )
         run = subprocess.run(
             [
@@ -164,6 +186,7 @@ def main():
         raise SystemExit(f"{label} failed with {run.returncode}. See {path}")
     trace = path.read_text(errors="replace")
     try:
+        validate_filter(trace, args.anisotropy)
         samples, playing = validate(
             trace, args.scale, aa, args.campaign, args.aspect, args.hud
         )

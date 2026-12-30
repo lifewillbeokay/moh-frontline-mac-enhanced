@@ -11,7 +11,7 @@ provides the model for a local build, separate profiles and familiar shortcuts.
 Its static recompilation tools target a different game. Frontline already has
 an Apple silicon source port with a Metal implementation of GameCube graphics.
 We build that pinned runtime locally, force Classic gameplay in both apps,
-and expose geometry acceleration, resolution, MSAA, campaign aspect and
+and expose geometry acceleration, resolution, filtering, MSAA, campaign aspect and
 HUD placement separately.
 
 [Kyle's Frontline PC port at bc840d8](https://github.com/kyleckroeger/moh-frontline-pc/tree/bc840d858ae5009ac2bca0ace0eee7ce02a88a10)
@@ -20,7 +20,7 @@ uses neither its Windows executable nor its graphics backend.
 
 | Area | Rising Sun Enhanced | Kyle's PC build | Frontline Mac today |
 |---|---|---|---|
-| Display | 3× default, 1–4×, 4× MSAA, 16× filtering, bicubic artwork | Window or custom height, up to 8× MSAA and 16× filtering | 3× default, 1–4× and optional 4× MSAA. Classic stays at 1× |
+| Display | 3× default, 1–4×, 4× MSAA, 16× filtering, bicubic artwork | Window or custom height, up to 8× MSAA and 16× filtering | 3× default, 1–4×, optional 4× MSAA and up to 16× filtering. Classic stays at 1× |
 | Framing | Wider campaign, menus and split screen at 4:3 | Wide view, configurable HUD placement and scope masking | [Three wide presets](Widescreen.md) and two HUD layouts. Classic stays at 4:3 |
 | Controls | F1, rebinding, crouch choices and contextual prompts | Separate aim and scope, lean choices, point-and-click menus | F1 controls, rebinding and two Enhanced mouse multipliers |
 | Timing | F9, performance settings and scene benchmarks | Smooth camera and object motion between game updates | F9, [Metal geometry and frame pacing checks](Performance.md), original 59.94 Hz clock |
@@ -66,8 +66,8 @@ uses neither its Windows executable nor its graphics backend.
   while tracking game updates independently.
 - **Extend display coverage.** Check soldiers entering the edges of the view,
   zoom, briefings, cutscenes and split screen in later missions.
-  Test 16× anisotropic filtering on sand and
-  roads separately from filtering for menu artwork.
+  Compare Original and 16× anisotropic filtering on sand and roads.
+  Check menu artwork and the HUD for unintended changes.
 - **Consider further conveniences.** Prioritize hold or toggle crouch,
   save backups and game-state comparison before quick saves or high refresh.
   Kyle also supports solo visits to the eight multiplayer maps, optional
@@ -77,11 +77,17 @@ uses neither its Windows executable nor its graphics backend.
 
 Classic is the comparison build. Both profiles use the original game rules
 selected by the upstream Classic mode. The project does not enable Rewritten's
-weapon, health or AI changes. A source port can still differ from a console.
+weapon, health or AI changes.
+
+Enhanced addresses two possible causes of
+[shots through doors](https://github.com/kyleckroeger/moh-frontline-pc/issues/2).
+An enemy's muzzle can protrude past cover, and a round can travel exactly
+to a wall between updates. [Controlled tests](Validation.md#enemy-fire-and-filtering)
+reproduce both failures. Capturing the reported encounter in normal play
+would help determine whether another cause is involved.
+
 Treat [ladder falls](https://github.com/kyleckroeger/moh-frontline-pc/issues/1),
-[shots through doors](https://github.com/kyleckroeger/moh-frontline-pc/issues/2),
 [wall traversal](https://github.com/kyleckroeger/moh-frontline-pc/issues/3) and
 [the D-Day captain](https://github.com/kyleckroeger/moh-frontline-pc/issues/4)
 as investigation leads. Reproduce each on an unchanged build, isolate the
 cause and record a failing and passing route before changing gameplay.
-No fix for these reports is included here.

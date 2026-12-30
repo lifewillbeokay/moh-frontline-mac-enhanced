@@ -29,13 +29,16 @@ struct Picture: Equatable {
     let samples: Int
     let aspect: CampaignAspect
     let centeredHUD: Bool
+    static let filters = [1, 2, 4, 8, 16]
+    let anisotropy: Int
     let metalMeshes: Bool
     var lines: Int { scale * 480 }
     var dimensions: String { "\(aspect.bufferWidth * scale) × \(448 * scale)" }
 
     init(classic: Bool, requested: Int, antialias: Bool,
          aspect: CampaignAspect = .original, centerHUD: Bool = false,
-         accelerate: Bool = true) {
+         accelerate: Bool = true, filter: Int = 1) {
+        anisotropy = !classic && Self.filters.contains(filter) ? filter : 1
         metalMeshes = !classic && accelerate
         self.aspect = classic ? .original : aspect
         centeredHUD = self.aspect != .original && centerHUD
