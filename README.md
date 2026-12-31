@@ -139,6 +139,14 @@ a subtler cue. There’s no head tracking. Music, reverb, stereo tracks and
 sounds without a game position keep their usual mix. See the
 [directional tests](docs/Validation.md#spatial-audio).
 
+### Fire sounds in Enhanced
+
+Walk up to a burning truck in *Eye of the Storm* or *A Chance Meeting*,
+then sidestep away. Once the fire has started, its crackle carries up to
+three game units past the original sound boundary. It gets quieter as you
+move away. Stepping back during the fade brings the same loop back up.
+This works with or without spatial audio. [Fire tests](docs/Validation.md#fire-loops)
+
 ### Save states in Enhanced
 
 Press **F5** to keep your exact place in a single-player stage. **F8** goes

@@ -446,3 +446,62 @@ counts and objective flags on every common update. The bunker starts
 without ammunition. Seaside verifies a successful player shot. The separate
 3× Metal benchmark uses the normal game clock. Compare distinct frames
 and game ticks separately. Sound localization still needs a listening test.
+
+### Fire loops
+
+The original dockyard levels contain four fire cylinders in *Eye of the
+Storm* and nine in *A Chance Meeting*. The enter message (66) starts a
+loop when the script is armed. Leaving sends 67 and ends the voice, even
+when the flames are still visible. Moving the trigger itself could change
+when the game draws random numbers.
+
+In Enhanced single-player, fixed-position fire loops fade in over 12 game
+updates after the original start. When leaving a cylinder with a dedicated
+stop message, the [envelope](../apple/FireFade.hpp) reaches half gain
+1.5 world units beyond its edge and silence at three. The game continues
+to apply distance loss, effects volume, azimuth and elevation. The ramp
+limits sudden changes, including vertical exits. Returning during the fade
+keeps the voice and its playback position. After silence, the next start
+still needs the original enter message. The spatial setting is independent.
+
+The [overlay](../scripts/fire.py) checks the sound table key (446, 57)
+and the loop script together. Attached sounds, scripted completion events,
+other banks, multiplayer and Classic retain their original behavior. A
+fading loop yields its scheduler slot if the queue fills. The game stores
+the envelope with each scheduled sound, including in-memory saves.
+
+After building, run these from the repository root.
+
+```sh
+python3 tests/test_fire.py
+python3 scripts/fire_check.py --stage 1_3
+python3 scripts/fire_check.py --stage 1_4
+python3 scripts/fire_check.py --timing --stage 1_4
+```
+
+The private test module boots each stage with a disposable card and
+activates a real fire script. A virtual listener crosses the actual
+cylinder. The test moves the source relative to the player for the sound
+calculations, leaving the level objects in place. It checks the original
+abrupt stop, a partial departure, re-entry and a slow exit through the
+whole fade. It reads the scheduled sound and EA bank gain. The player
+moves, turns and requests fire. Only the 1_3 run registered a player shot.
+
+The fixed-step tests compare position, health, weapon, ammo totals,
+soldier counts, objective flags and all six EA random-state words across
+600 updates per stage. The two fade runs use stereo and spatial headphones.
+The control disables just the fire option in the private game module.
+A separate local save at half gain on 1_3 restored the same envelope,
+player samples, trigger crossings and random state for the next 74 updates.
+
+The timing option uses the ordinary game clock and offscreen 3× Metal
+at 16:10, with spatial audio enabled. On an M1, comparing the preceding
+build (5d74e31) with the change during seconds 12–45 gave these results.
+
+| A Chance Meeting | Distinct fps | Ticks / retraces | Repeats | p99 gap | Longest gap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before | 59.879 | 1,977 / 1,977 | 4 | 18.022 ms | 50.964 ms |
+| Fire fade | 59.879 | 1,977 / 1,977 | 4 | 16.793 ms | 35.436 ms |
+
+This comparison measures one route. Timing varies by run. Listening at the
+actual trucks and checking other missions still require playtesting.
