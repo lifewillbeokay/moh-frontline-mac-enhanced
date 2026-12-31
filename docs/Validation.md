@@ -364,8 +364,16 @@ Enhanced passes each positioned mono AX voice’s azimuth to the Mac mixer
 before the stereo pan loses its front/back information. The game keeps
 control of voice allocation, sample positions, envelope ramps, distance,
 auxiliary sends and timing. The original Mono setting bypasses the effect.
-The host blends each direct signal between 16 directions around the listener
-and crossfades a change of angle over one 5 ms block. Apple’s Spatial Mixer
+
+For single-player effects with a world position, Enhanced computes the
+elevation above or below the camera using the vertical offset and horizontal
+distance. Crouching moves the listener. Aiming up or down leaves the horizon
+level. The sound bank carries the angle separately for each event and voice,
+including delayed starts and updates. The game’s distance field stays intact.
+
+The host blends each direct signal across adjacent virtual speakers. There
+are 16 around the horizon, 16 each at +45° and −45°, and one at each pole.
+Angle changes crossfade over one 5 ms block. Apple’s Spatial Mixer
 uses the high-quality HRTF algorithm, with its own distance attenuation
 and reverb disabled. The original stereo limiter still runs on the sum.
 
@@ -400,9 +408,16 @@ more energy. Front and rear waveforms differed, with a normalized correlation
 of 0.613 on this Mac. These numbers describe the signal. How reliably a
 listener can locate it still depends on the headphones and listener.
 
+The headphone test compares identical impulses above, level and below at
+eight bearings. It also checks the two poles and a shallow angle from the
+dockyard. On this M1, the +45° and −45° signals had correlations of 0.55
+to 0.89. At a bearing of 43°, a source 6.85° up had a correlation of 0.989
+with the level signal. This is a much smaller difference.
+
 The gunfire check starts stage `1_4` with an empty temporary card. It fires
-a soldier’s Kar98 from eight virtual muzzle positions around the listener,
-then checks an off-center player weapon and the original Mono mode. At the
+a soldier’s Kar98 from eight virtual muzzle positions around the listener
+at elevations from −45° to +45°, including ±7°. It then checks an off-center
+player weapon and the original Mono mode. At the
 driver, only the eight soldier reports should be positioned with spatial
 audio on. With it off, all ten should stay centered. The two runs compare
 600 game updates, initial bullet velocities, ammo, event distances and voice
@@ -411,7 +426,7 @@ alone misses.
 
 The original weapon event supplies a bearing for thrown weapons and tank
 guns but leaves regular soldier gunfire centered. Enhanced fills only the
-report angle at firing time. Supplying the range too silenced the Kar98 in
+report angles at firing time. Supplying the range too silenced the Kar98 in
 a dockyard test at roughly 69 game units. A shot directly ahead uses one
 unit of azimuth (about 0.0055°), since the driver treats zero angle at zero
 distance as a local sound.
@@ -419,9 +434,10 @@ distance as a local sound.
 The sweep also checks each voice’s AX state and reverb send against the
 unmodified routing at every angle. The separate stress test runs 1,200
 blocks with 48 moving voices, resets a pending impulse and simulates an
-Audio Unit failure. The M1 run measured 0.253 ms at p99 for the spatial
-stage alone against the 5 ms block interval. This test excludes decoding,
-reverb, limiting and device output.
+Audio Unit failure. On this M1, the spatial stage took 0.120 ms at p99
+and 0.178 ms at worst in a quiet run. Under load it took 0.786 ms at p99
+and reached 16.8 ms, exceeding the 5 ms budget. This test excludes
+decoding, reverb, limiting and device output.
 
 The fixed-step comparison starts the bunker and Seaside directly with the
 same seed. It saves at update 180, walks, turns and requests fire, then

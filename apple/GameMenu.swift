@@ -290,7 +290,7 @@ private struct AudioOptions: View {
                         spatial = enabled && !unavailable
                     }
                 ))
-                Text("Use stereo headphones to hear where footsteps, gunfire and impacts come from. For best results, choose Stereo in the game’s audio options.")
+                Text("Hear footsteps, gunfire and impacts around you, above and below. Use stereo headphones and choose Stereo in the game’s audio options.")
                     .foregroundStyle(.secondary)
                 if unavailable {
                     Text("Spatial audio is unavailable. The original mix is playing.")
