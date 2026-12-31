@@ -171,6 +171,12 @@ Rumble starts at 50% on supported controllers. Mouse sensitivity stays
 under **F1 → Keyboard & Mouse**. Classic keeps the original two-choice
 pause screen.
 
+**Missing English subtitles.** Enhanced can fill 305 blank English cues
+across nine stages, including the captain’s opening orders in *Into the
+Breach*. [Prepare the local captions](docs/Subtitles.md) from your own disc,
+rebuild, then enable **Settings → Subtitles** before the line starts.
+The repository contains the tools only. No speech recognition runs in game.
+
 ### Widescreen
 
 Enhanced starts at **3×, 4:3** on a fresh install. Under **F1 → Display**, try

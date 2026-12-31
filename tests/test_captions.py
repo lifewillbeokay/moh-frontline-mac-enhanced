@@ -8,8 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from caption_bank import Cue
-from captions import compile_table, pages
+from caption_bank import Cue, OUT, catalog
+from captions import compile_table, pages, prepare
 
 
 def recording():
@@ -52,32 +52,69 @@ class Captions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compile_table([cue, other], path)
 
+    def test_preview_requires_opt_in_and_review_wins(self):
+        cue = recording()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            words = [[i * 0.1, "word"] for i in range(30)]
+            reading = dict(words=words, text="word " * len(words))
+            path = root / (cue.digest + ".json")
+            path.write_text(json.dumps(dict(id=cue.digest, passes=[reading], approved=[])))
+            self.assertEqual(prepare(cue, root), ("missing", []))
+            (root / ".preview").touch()
+            status, wrapped = prepare(cue, root)
+            self.assertEqual(status, "draft")
+            self.assertGreater(len(wrapped), 1)
+            self.assertEqual(" ".join(row for _, rows in wrapped for row in rows),
+                             reading["text"].strip())
+            approve(root, cue, [[0, "Reviewed."]])
+            self.assertEqual(prepare(cue, root), ("reviewed", [(0, ["Reviewed."])]))
+
+    def test_campaign_recordings_when_prepared(self):
+        folder = OUT / "draft"
+        if not folder.is_dir() or not (OUT.parent / "local/disc").is_dir():
+            self.skipTest("No private caption set")
+        records = catalog()
+        checks = []
+        for cue in records:
+            if not cue.languages[0]:
+                _, wrapped = prepare(cue, folder)
+                if wrapped:
+                    values = (int(cue.stage.replace("_", "")), cue.index, cue.rate,
+                              cue.samples, len(wrapped))
+                    checks.append("{" + ",".join(map(str, values)) + "}")
+        if not checks:
+            self.skipTest("No enabled recordings")
+        self.native(compile_table(records, folder), """
+int main() {
+    using namespace captions;
+    CFont font;
+    struct Check { int stage, patch, rate, samples, count; };
+    const Check checks[] = {""" + ", ".join(checks) + """};
+    for (auto c : checks) {
+        clear();
+        Playing voice(c.patch,c.rate,c.samples,11);
+        start(c.stage);
+        assert(visible() && playing.line->count == c.count);
+        int visited = 0;
+        for (int i = 0; i < 1500 && visible(); ++i) {
+            assert(playing.page <= visited);
+            if (playing.page == visited) ++visited;
+            draw(&font);
+            update(1);
+        }
+        assert(!visible() && visited == c.count);
+    }
+}
+""")
+
     def test_native_caption_lifetime(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "game").mkdir()
-            (root / "game/sound.h").write_text("struct CSoundSysLock {};")
             cue = recording()
             optional = replace(cue, index=8, optional=True)
             approve(root, cue, [[0, "First"], [2, "Second"]])
-            (root / "CaptionData.hpp").write_text(compile_table([cue, optional], root))
-            src = root / "test.cpp"
-            src.write_text(r"""
-#include <cassert>
-#include <cstring>
-struct { int field_0x218 = 1; } g_Shell;
-constexpr int SHELL_SUBTITLES = 1;
-struct { float m_heightScale = 1; } g_screen;
-struct { bool paused = false; bool bIsGamePaused() {return paused;} } g_Pause;
-struct CColor { CColor(int, int, int, int) {} };
-struct CFont {
-    const char* last = nullptr;
-    void SetColor(CColor) {}
-    void DrawTextCentered(float y, const char* row) { assert(y == 402); last = row; }
-};
-static bool stopped;
-extern "C" int SNDover(int handle) { assert(handle == 11); return stopped; }
-#include "Captions.hpp"
+            self.native(compile_table([cue, optional], root), r"""
 int main() {
     using namespace captions;
     CFont font;
@@ -99,6 +136,33 @@ int main() {
     playing = saved; g_Shell.field_0x218 = 0; update(1); assert(!playing.line);
 }
 """)
-            subprocess.run(["c++", "-std=c++17", "-I", ROOT / "apple", "-I", root,
+
+    def native(self, header, exercise):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "game").mkdir()
+            (root / "game/sound.h").write_text("struct CSoundSysLock {};")
+            (root / "CaptionData.hpp").write_text(header)
+            src = root / "test.cpp"
+            src.write_text(r"""
+#include <cassert>
+#include <cstring>
+struct { int field_0x218 = 1; } g_Shell;
+constexpr int SHELL_SUBTITLES = 1;
+struct { float m_heightScale = 1; } g_screen;
+struct { bool paused = false; bool bIsGamePaused() {return paused;} } g_Pause;
+struct CColor { CColor(int, int, int, int) {} };
+struct CFont {
+    const char* last = nullptr;
+    void SetColor(CColor) {}
+    void DrawTextCentered(float y, const char* row) {
+        assert(y >= 330 && y <= 402 && strlen(row) <= 26);
+        last = row; }
+};
+static bool stopped;
+extern "C" int SNDover(int handle) { assert(handle == 11); return stopped; }
+#include "Captions.hpp"
+""" + exercise)
+            subprocess.run(["c++", "-std=c++14", "-I", ROOT / "apple", "-I", root,
                             src, "-o", root / "test"], check=True)
             subprocess.run([root / "test"], check=True)

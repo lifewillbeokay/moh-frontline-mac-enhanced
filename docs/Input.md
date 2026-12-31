@@ -96,9 +96,10 @@ A crouch forced by a script is left alone until you use the crouch control.
 ## In-mission changes and saves
 
 **Subtitles** controls optional captions starting with the next line.
-Required captions stay visible. Some lines have no text in the selected
-language. For example, the captain’s opening orders in *Into the Breach*
-have no English caption on the US GameCube disc.
+Required disc captions stay visible. In Enhanced, the same toggle also
+controls [locally prepared English captions](Subtitles.md) for blank
+records, including the captain’s opening orders in *Into the Breach*.
+Classic continues to use the original disc text.
 
 Sound effects and music use the game’s seven volume steps. These options
 and the crosshair belong to the campaign profile. Use the game’s usual
