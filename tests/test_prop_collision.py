@@ -1,4 +1,4 @@
-"""Exercise the real mortar filter with synthetic GX geometry and contacts."""
+"""Exercise the prop collision filter with synthetic GX geometry and contacts."""
 
 import subprocess
 import tempfile
@@ -8,15 +8,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 CHECK = r"""
-#include "Mortar.hpp"
+#include "PropCollision.hpp"
 #include <cassert>
 #include <initializer_list>
 #include <limits>
 
-using namespace mortar;
+using namespace prop_collision;
 using Byte = uint8_t;
 
-// Stand-ins for the scene fields read by MortarScene.hpp. No game data.
+// Stand-ins for the scene fields read by PropCollisionScene.hpp. No game data.
 struct CVector3 {
     float x, y, z;
     CVector3(float x=0, float y=0, float z=0) : x(x), y(y), z(z) {}
@@ -63,13 +63,17 @@ struct Script { Class* m_class; };
 struct CStaticObject : Node {
     Script* m_pScriptObject;
     Model* m_pMesh;
-    int m_numAnimFrames = 0, m_flags = 0;
+    enum { PATH_NONE, PATH_MOVING, PATH_PAUSED };
+    int m_numAnimFrames = 0, m_flags = 0, m_pathState = PATH_NONE;
+    bool visible = true, moving = false;
+    bool IsDrawEnabled() const { return visible; }
+    bool IsScriptMoving() const { return moving; }
     struct { float m[4][3]; } m_tm;
 };
 bool enhanced = true, g_bInMultiplayerMode = false;
 extern "C" bool EnhancedMissionEnabled() { return enhanced; }
 
-#include "MortarScene.hpp"
+#include "PropCollisionScene.hpp"
 
 void put(Byte* out, float f) {
     uint32_t bits;
@@ -142,6 +146,31 @@ int main() {
     put(positions, std::numeric_limits<float>::infinity()); unchanged(); put(positions,0);
     assert(!keep(cl,b,1));
 
+    // Only the visible, parked Kübelwagen opts into the same surface test.
+    for (const char* name : {"Kubelwagen", "KubelwagenIdle2", "TruckDestroy_3_2"}) {
+        cls.m_name=name;
+        unchanged();
+    }
+    cls.m_name="KubelwagenIdle";
+    assert(!keep(cl,b,1));
+    prop.visible=false; unchanged(); prop.visible=true;
+    prop.moving=true; unchanged(); prop.moving=false;
+    prop.m_pathState=CStaticObject::PATH_PAUSED; unchanged();
+    prop.m_pathState=CStaticObject::PATH_MOVING; unchanged();
+    prop.m_pathState=CStaticObject::PATH_NONE;
+    enhanced=false; unchanged(); enhanced=true;
+    g_bInMultiplayerMode=true; unchanged(); g_bInMultiplayerMode=false;
+    b.m_collisionId=4; unchanged(); b.m_collisionId=3;
+
+    // The first update reaches the interior of the box. Only the next
+    // segment contacts the panel. A closer target still wins at .25.
+    b.m_worldFiber={{699.75f,10.25f,13.5f},{0,0,-1}};
+    assert(!keep(cl,b,1));
+    b.m_worldFiber.m_start.z=12.5f;
+    cl={&b,&prop,&c,1,0,0};
+    assert(keep(cl,b,.5f) && cl.m_fraction==.5f && cl.m_time==.25f);
+    assert(c.m_point.z==12 && c.m_normal.z==1);
+
     // Two distinct triangles with 16-bit indices. A detached third
     // vertex must not create a strip between them. Keep the nearer hit.
     Byte wide[0x34+6*8]{};
@@ -170,14 +199,14 @@ int main() {
 """
 
 
-class MortarTests(unittest.TestCase):
+class PropCollisionTests(unittest.TestCase):
     def test_player_projectile_filter(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "game").mkdir()
             for header in ("SClsnContact", "projectilebullet", "staticmesh"):
                 (root / "game" / f"{header}.h").touch()
-            exe = root / "mortar"
+            exe = root / "prop_collision"
             subprocess.run(
                 ["c++", "-std=c++17", "-I", ROOT / "apple", "-I", root,
                  "-x", "c++", "-", "-o", exe],

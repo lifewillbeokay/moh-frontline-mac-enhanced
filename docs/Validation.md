@@ -194,6 +194,29 @@ mouse directions and some action bits. The Mac overlay moves the synthetic
 mouse commands to a separate range so `@FORWARD` reaches the movement path.
 This change affects the replay driver only.
 
+## Parked Kübelwagen
+
+In stage 3-1, the original collision box covers the entire passenger
+compartment. Enhanced uses the same triangle test as the mortar for
+player bullets while the `KubelwagenIdle` model is visible and stationary.
+The game keeps the box for moving and hidden cars, even when a scripted
+route pauses. Movement, enemy fire, throws, other vehicle classes and
+Classic keep their original collision rules.
+
+After building, run `python3 scripts/vehicle_check.py`. A temporary game
+module loads stage 3-1 with a disposable card. At update 80 it sends six
+segments from each side through the real vehicle box and compares the
+first hit with a small target placed just beyond the opposite side.
+The check requires all six cabin shots to reach the target in Enhanced
+and all six body shots to stop. Classic must stop all twelve. The probe
+does not register projectiles in the scene or trigger damage.
+
+For a manual check, stand beside the parked car and aim across the open
+cabin at a wall or target beyond it. Then lower the aim onto the body.
+The first shot should pass through the open space and the second should
+stop at the panel. Solid triangles still count even when their texture
+has transparent pixels.
+
 ## Mortar collision
 
 In stage 2-1, the mortar operator can be visible in the Springfield scope
@@ -206,11 +229,10 @@ where a material uses texture transparency.
 
 The check uses the current prop transform and the bullet's actual travel
 during the update. It runs only in the Enhanced campaign. It skips throws,
-AI fire, animated props and other script classes. Unsupported mesh layouts
-keep the original collision. There is no geometry cache to invalidate
-after loading a save.
+AI fire and animated props. Unsupported mesh layouts keep the original
+collision. There is no geometry cache to invalidate after loading a save.
 
-Run `python3 -m unittest discover -s tests -p test_mortar.py -v` for
+Run `python3 -m unittest discover -s tests -p test_prop_collision.py -v` for
 synthetic tests of both index widths, strips, separate triangles, two-sided
 hits, gaps, finite travel, rotated props, malformed lists and profile gates.
 
