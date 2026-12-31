@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import caption_pack
 from caption_bank import Cue, OUT, catalog
 from captions import compile_table, pages, prepare
 
@@ -72,20 +73,21 @@ class Captions(unittest.TestCase):
 
     def test_campaign_recordings_when_prepared(self):
         folder = OUT / "draft"
-        if not folder.is_dir() or not (OUT.parent / "local/disc").is_dir():
+        if not (folder.is_dir() or caption_pack.CACHE.exists()) or not (OUT.parent / "local/disc").is_dir():
             self.skipTest("No private caption set")
         records = catalog()
+        pack = caption_pack.load(records)
         checks = []
         for cue in records:
             if not cue.languages[0]:
-                _, wrapped = prepare(cue, folder)
+                _, wrapped = prepare(cue, folder, pack)
                 if wrapped:
                     values = (int(cue.stage.replace("_", "")), cue.index, cue.rate,
                               cue.samples, len(wrapped))
                     checks.append("{" + ",".join(map(str, values)) + "}")
         if not checks:
             self.skipTest("No enabled recordings")
-        self.native(compile_table(records, folder), """
+        self.native(compile_table(records, folder, pack=pack), """
 int main() {
     using namespace captions;
     CFont font;

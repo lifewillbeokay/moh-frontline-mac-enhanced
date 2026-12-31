@@ -23,6 +23,7 @@ if [[ $# == 1 ]]; then
         --work-dir "$PWD/.build/local" --disc "$1"
 fi
 python3 scripts/verify.py
+python3 scripts/caption_pack.py
 python3 scripts/overlay.py
 cmake -S .build/src -B .build/mac -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
