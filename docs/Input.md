@@ -97,7 +97,7 @@ A crouch forced by a script is left alone until you use the crouch control.
 
 **Subtitles** controls optional captions starting with the next line.
 Required disc captions stay visible. In Enhanced, the same toggle also
-controls [locally prepared English captions](Subtitles.md) for blank
+controls [reviewed English captions](Subtitles.md) for blank
 records, including the captain’s opening orders in *Into the Breach*.
 Classic continues to use the original disc text.
 

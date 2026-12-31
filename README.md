@@ -6,7 +6,8 @@ support, higher resolutions and a **60 FPS target** in the campaign.
 This unofficial, experimental port builds on [chocoguy’s Frontline: Rewritten](https://github.com/chocoguy/FrontlineRewritten).
 It uses **Classic** gameplay to keep the original weapons, enemy behavior
 and mission timing. You build the app locally from your own **US GameCube
-disc image**. The repository contains no game data or ready-to-play app.
+disc image**. The source tree contains no game data or ready-to-play app.
+This project is not endorsed by or affiliated with EA or its licensors.
 
 [Quick start](#build-and-play) · [First game](#first-game) · [Controls](#controls) · [Settings](#settings) · [Test results](#current-status) · [Report a problem](#report-a-problem) · [Credits](#credits-and-license)
 
@@ -65,8 +66,8 @@ cd moh-frontline-mac-enhanced
 ./scripts/run.sh
 ```
 
-The first build downloads the pinned source, verifies your disc version
-and signs **Frontline Enhanced.app** and **Frontline Classic.app** locally.
+The first build downloads the pinned source, verifies your disc version,
+caches the [reviewed English subtitle pack](docs/Subtitles.md) and signs **Frontline Enhanced.app** and **Frontline Classic.app** locally.
 Allow several GB of free space. Open either app in Finder or run
 `./scripts/run.sh --classic` to start Classic. Both launch directly into
 the game. You don’t need Dolphin installed.
@@ -171,11 +172,11 @@ Rumble starts at 50% on supported controllers. Mouse sensitivity stays
 under **F1 → Keyboard & Mouse**. Classic keeps the original two-choice
 pause screen.
 
-**Missing English subtitles.** Enhanced can fill 305 blank English cues
-across nine stages, including the captain’s opening orders in *Into the
-Breach*. [Prepare the local captions](docs/Subtitles.md) from your own disc,
-rebuild, then enable **Settings → Subtitles** before the line starts.
-The repository contains the tools only. No speech recognition runs in game.
+**English subtitles.** The standard build includes [reviewed English
+captions](docs/Subtitles.md) for 305 missing cues across nine stages,
+including the captain’s opening orders in *Into the Breach*. Enable
+**Settings → Subtitles** before the line starts. No speech model or
+manual transcription is needed.
 
 ### Widescreen
 

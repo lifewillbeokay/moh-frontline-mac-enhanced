@@ -1,9 +1,10 @@
-"""Compile private, reviewed subtitle pages into the local game image."""
+"""Compile reviewed subtitle pages into the local game image."""
 import argparse
 import json
 import math
 import textwrap
 
+import caption_pack
 from caption_bank import DISC, OUT, catalog
 from verify import verify
 from interaction import GAME
@@ -54,18 +55,20 @@ def preview_pages(reading, seconds):
         return []
 
 
-def prepare(cue, folder):
+def prepare(cue, folder, pack=None):
     digest = cue.digest
     path = folder / (digest + ".json")
-    if not path.is_file():
-        return "missing", []
-    data = json.loads(path.read_text())
-    if data["id"] != digest:
-        raise ValueError(f"Wrong recording in {path}")
+    data = None
+    if path.is_file():
+        data = json.loads(path.read_text())
+        if data["id"] != digest:
+            raise ValueError(f"Wrong recording in {path}")
     try:
-        if data["approved"]:
+        if data and data["approved"]:
             return "reviewed", list(pages(data["approved"], cue.seconds))
-        if (folder / ".preview").is_file():
+        if pack and digest in pack:
+            return "reviewed", list(pages(pack[digest], cue.seconds))
+        if data and (folder / ".preview").is_file():
             preview = preview_pages(data["passes"][0], cue.seconds)
             if preview:
                 return "draft", preview
@@ -74,7 +77,7 @@ def prepare(cue, folder):
         raise ValueError(f"{cue.key} in {path}: {error}") from error
 
 
-def compile_table(cues, folder, audit=None):
+def compile_table(cues, folder, audit=None, *, pack=None):
     entries, identities, content, recordings = {}, {}, [], {}
     for cue in cues:
         if cue.languages[0]:
@@ -85,7 +88,7 @@ def compile_table(cues, folder, audit=None):
         if identities.setdefault(key, digest) != digest:
             raise ValueError(f"Ambiguous subtitle key for {cue.key}")
         if digest not in recordings:
-            status, wrapped = prepare(cue, folder)
+            status, wrapped = prepare(cue, folder, pack)
             first = len(content)
             for start, lines in wrapped:
                 strings = ", ".join(json.dumps(line) for line in lines)
@@ -109,8 +112,11 @@ def compile_table(cues, folder, audit=None):
 
 def integrate_captions(edit, files, root):
     draft = OUT / "draft"
-    cues = catalog() if draft.is_dir() else ()
-    files[GAME + "CaptionData.hpp"] = compile_table(cues, draft)
+    cues = catalog() if draft.is_dir() or caption_pack.CACHE.exists() else ()
+    pack = caption_pack.load(cues)
+    files[GAME + "CaptionData.hpp"] = compile_table(cues, draft, pack=pack)
+    if pack:
+        print(f"English captions ready for {len(pack)} distinct recordings.")
     files[GAME + "Captions.hpp"] = (root / "apple/Captions.hpp").read_text()
     voice = (root / "apple/CaptionVoice.hpp").read_text()
     files["FrontlineDecompiled/include/CaptionVoice.hpp"] = voice
@@ -168,7 +174,7 @@ def main():
     elif args.reviewed_only:
         marker.unlink(missing_ok=True)
     audit = {}
-    compile_table(cues, folder, audit)
+    compile_table(cues, folder, audit, pack=caption_pack.load(cues))
     if marker.exists():
         print("Preview enabled. Unreviewed text may be incorrect.")
     for stage in sorted({c.stage for c in missing}):
