@@ -97,7 +97,7 @@ void SoundSchedule::Update(int frames) {""")
     anchor = "            float dz = listener.z - rec->m_position.z;"
     edit(schedule, anchor, anchor + """
             if (rec->fire.peak) rec->m_data[9] = rec->fire.advance(frames, dx, dy, dz);""")
-    anchor = "        } else if (AEMS_UpdateEvent(rec->m_data, rec->m_handle, rec->elevation) < 0) {"
+    anchor = "        } else if (AEMS_UpdateEvent(rec->m_data, rec->m_handle, rec->origin()) < 0) {"
     edit(schedule, anchor, """        } else if (rec->fire.finished()) {
             AEMS_EndEvent(rec->m_data, rec->m_handle);
             rec->m_done = 1;

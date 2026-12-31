@@ -137,21 +137,19 @@ between launches. Use **Stereo** in the original game’s audio options.
 For comparison, try turning around near a stationary enemy, then switch
 the effect off in the same spot.
 
-In single-player, you hear soldiers’ gunshots from the direction of the
-muzzle when each shot is fired. Your own weapon stays centered. A bullet
-passing you or hitting a wall can sound like it comes from a different
-direction.
+In single-player, turn right just after a soldier fires straight ahead.
+You should hear the rest of the shot on your left. The shot stays where
+it was fired, even if the soldier moves. Your own weapon stays centered.
 
-When the game gives a mono voice a world position, you can also hear
-where the speaker is standing. Try turning away from a nearby soldier
-while he talks. Lines with no position keep the original mix.
+Positioned footsteps, impacts, explosions and dialogue also follow your
+in-game camera as you move, turn and look up or down. Try turning away
+from a nearby soldier mid-sentence. If the game updates his position
+while he speaks, the voice moves with him.
 
-Enhanced measures height from your in-game camera. Apple’s headphone
-renderer uses the horizontal and vertical angles to change the timing
-and tone at each ear. Try listening from the foot of a tower. A distant
-shooter just above the horizon gives a subtler cue. There’s no head
-tracking. Music, reverb and stereo tracks keep their usual mix. See the
-[directional tests](docs/Validation.md#spatial-audio).
+Apple’s headphone renderer changes the timing and tone at each ear.
+The game uses the camera for orientation. Physical head tracking is
+off. Music, reverb, stereo tracks and lines without a position keep
+their usual mix. See the [directional tests](docs/Validation.md#spatial-audio).
 
 ### Fire sounds in Enhanced
 

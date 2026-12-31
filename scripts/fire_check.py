@@ -70,7 +70,8 @@ TRACE = r"""
 BANK = r"""
         extern int testTick;
         if (voice->bank == 4 && voice->patch == 39 && d->vol != d->in[2])
-            fprintf(stderr, "[fire] %d %d %d %d\n", testTick, d->in[2], d->in[3], d->elevation);
+            fprintf(stderr, "[fire] %d %d %d %d\n", testTick, d->in[2], d->in[3],
+                    d->originIndex ? mixer::worldAudio.entries[d->originIndex - 1].point.elevation : 0);
 """
 
 
@@ -90,7 +91,7 @@ def instrument(name, source, realtime=False):
         anchor = "            rec->m_data[rec->m_volumeIndex] = (int)(256.0f * (rec->m_volumeScale * Length(dx, dy, dz)));"
         return source if realtime else replace_once(source, anchor, anchor + TRACE)
     if name == "ea/snd/saemsbnk.c":
-        anchor = "        BankElevation(v, d->elevation);"
+        anchor = "        voice = &sndgs.voices[v];"
         return '#include <stdio.h>\n' + replace_once(source, anchor, anchor + BANK)
     source = state_check.instrument(name, source)
     if name == "Moh2":

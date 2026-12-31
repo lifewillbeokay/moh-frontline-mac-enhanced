@@ -14,7 +14,8 @@ DRIVER = "ea/snd/snddrv.c"
 FIXTURE = r"""
 #include "ea/snd/sndi.h"
 #include "ea/snd/SoftwareBlock.hpp"
-extern void BankElevation(int, s16);
+#include "ea/snd/CameraAudio.hpp"
+extern void BankPosition(int, u16);
 
 static void TestDialogue() {
     if (testTick < 390 || testTick > 690 || testTick % 30) return;
@@ -33,7 +34,20 @@ static void TestDialogue() {
     if (!(v.renderMode & 4) || v.channels != 1) return;
     // Include the local control between two uses of the same slot pool.
     int height = index == 8 ? 0 : index == 9 ? 3200 : index == 10 ? -3200 : mixer::levelSource;
-    BankElevation(voice, height);
+    mixer::Origin origin{};
+    if (height) {
+        const float azimuth = opts.azimuth * (6.283185307f / 65536);
+        const auto* camera = g_scene.GetPlayer(0)->m_camera.m_localToWorld.m;
+        float tilt = height == mixer::levelSource ? 0 : height / 5729.57795f;
+        auto coordinate = [&](int i) {
+            return camera[3][i] + 16 * (sinf(azimuth)*camera[0][i] + cosf(azimuth)*camera[1][i] +
+                                         tanf(tilt)*camera[2][i]);
+        };
+        origin = {coordinate(0), coordinate(1), coordinate(2), (s16)height};
+    }
+    auto id = mixer::worldAudio.store(0, handle, origin);
+    BankPosition(voice, id);
+    mixer::worldAudio.release(id, handle);
     fprintf(stderr, "[dialogue] %d %d\n", index, handle);
 }
 """

@@ -68,12 +68,14 @@ def instrument(name, source):
         anchor = "        int stop = 9;"
         return '#include <stdio.h>\nextern int testTick;\n' + replace_once(source, anchor, EVENT + anchor)
     if name == "ea/snd/snddrv.c":
-        elevation = "        EnhancedElevation(snddrv.voices[v->chanVoice[0]].axvpb, elevation);"
+        header = Path(__file__).resolve().parents[1] / "apple/BankPosition.hpp"
+        source = replace_once(source, '#include "ea/snd/BankPosition.hpp"', header.read_text())
+        elevation = "        EnhancedElevation(ax, height == mixer::levelSource ? 0 : height);"
         source = replace_once(source, elevation, elevation + r"""
     if (v->bank == 1 && v->patch == 9 && snddrv.voices[v->chanVoice[0]].axvpb)
-        fprintf(stderr, "[height] %d %d\n", v->handle, elevation);
+        fprintf(stderr, "[height] %d %d\n", v->handle, height == mixer::levelSource ? 0 : height);
 """)
-        anchor = "        EnhancedDirection(snddrv.voices[v->chanVoice[0]].axvpb, v->azimuth, placed);"
+        anchor = "\n        EnhancedDirection(snddrv.voices[v->chanVoice[0]].axvpb, v->azimuth, placed);"
         return '#include <stdio.h>\nextern int testTick;\n' + replace_once(source, anchor, anchor + VOICE)
     source = state_check.instrument(name, source)
     if name == "input":

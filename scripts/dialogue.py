@@ -5,19 +5,22 @@ def integrate_dialogue(edit, files, root):
     snd = "FrontlineDecompiled/src/ea/snd/"
     driver = snd + "snddrv.c"
     mix = snd + "smixer.c"
+    for name in ("CameraAudio.hpp", "BankPosition.hpp"):
+        files["FrontlineDecompiled/include/ea/snd/" + name] = (root / "apple" / name).read_text()
     block = (root / "apple/SoftwareBlock.hpp").read_text()
     files["FrontlineDecompiled/include/ea/snd/SoftwareBlock.hpp"] = block
     files["platform/src/SoftwareBlock.hpp"] = block
 
     edit(driver, '#include "ea/snd/smix.h"', """#include "ea/snd/smix.h"
 #include "ea/snd/SoftwareBlock.hpp"
+#include "ea/snd/CameraAudio.hpp"
 extern "C" bool EnhancedSpatialActive();
 extern "C" void EnhancedSoftwareMix(const mixer::SoftwareBlock*, s32**);
 
 // These follow the emulated sound worker and its saved mixOut block.
 // Never retain a game buffer address in the host.
 mixer::SoftwareBlock softwareBlock;
-struct BankSource { int handle; s16 elevation; };
+struct BankSource { int handle; s16 elevation; u16 angle; };
 static BankSource sources[mixer::SoftwareBlock::slots];
 
 static void PrepareSoftwareMix() {
@@ -41,11 +44,12 @@ static void PrepareSoftwareMix() {
             !(v.renderMode & 4) || v.channels != 1) continue;
         auto& target = softwareBlock.voices[slot];
         target.placed = true;
-        target.angle = v.azimuth;
+        target.angle = src.angle;
         target.height = src.elevation == mixer::levelSource ? 0 : src.elevation;
     }
 }""")
     edit(driver, "    MIXinitfn(&opts);", """    MIXinitfn(&opts);
+    mixer::worldAudio = {};
     memset(sources, 0, sizeof(sources));
     softwareBlock.begin(0);""")
     edit(driver, "            MIXaudioslicefn(snddrv.mixOut, 160);", """            PrepareSoftwareMix();
@@ -54,13 +58,8 @@ static void PrepareSoftwareMix() {
     edit(driver, anchor, anchor + """
         if (softwareBlock.any && softwareBlock.outputs == sndgs.opts.caps.speakers)
             EnhancedSoftwareMix(&softwareBlock, bufs);""")
-    anchor = "    if (sndgs.opts.caps.speakers == 1 || v->bank < 0) elevation = 0;"
-    edit(driver, anchor, anchor + """
-    if ((v->renderMode & 4) && v->channels == 1) {
-        unsigned slot = v->chanVoice[0] - numhw();
-        if (slot < mixer::SoftwareBlock::slots) sources[slot] = {v->handle, elevation};
-    }
-    if (elevation == mixer::levelSource) elevation = 0;""")
+    edit(driver, 'extern "C" void EnhancedDirection(AXVPB*, u16, bool);',
+         '#include "ea/snd/BankPosition.hpp"')
 
     edit(mix, "SNDMIX sndmix;", """#include "ea/snd/SoftwareBlock.hpp"
 extern mixer::SoftwareBlock softwareBlock;
