@@ -14,14 +14,28 @@ CHECK = r"""
 #include <array>
 
 // Force one render failure after successful setup.
-static bool simulateFailure;
+static bool simulateFailure, rejectDirection;
+static auto parameter = AudioUnitSetParameter;
+static float bearing[80], height[80];
+static OSStatus setParameter(AudioUnit unit, AudioUnitParameterID id, AudioUnitScope scope,
+                             AudioUnitElement bus, float value, UInt32 offset) {
+    if (rejectDirection && id == kSpatialMixerParam_Elevation) return kAudio_ParamError;
+    OSStatus status = parameter(unit, id, scope, bus, value, offset);
+    if (!status && scope == kAudioUnitScope_Input) {
+        assert(bus < 80);
+        if (id == kSpatialMixerParam_Azimuth) bearing[bus] = value;
+        if (id == kSpatialMixerParam_Elevation) height[bus] = value;
+    }
+    return status;
+}
+#define AudioUnitSetParameter setParameter
 static auto render = AudioUnitRender;
 #define AudioUnitRender(...) (simulateFailure ? kAudio_ParamError : render(__VA_ARGS__))
 #include "Spatial.hpp"
 #undef AudioUnitRender
+#undef AudioUnitSetParameter
 
 using mixer::Headphones;
-using mixer::Direction;
 using Clock = std::chrono::steady_clock;
 
 int main() {
@@ -29,12 +43,10 @@ int main() {
     assert(!h.enabled() && !h.begin());
     assert(h.enable(true));
     assert(h.begin());
-    Direction last{};
     Headphones::Bus main{};
     h.direct()[1][159] = 14000;
-    h.add(0x4000, last);
+    h.add(0, {0x4000, true});
     h.finish(main);
-    assert(last.positioned && last.angle == 0x4000);
     // A restore discards audio from the previous timeline.
     h.reset();
     assert(h.begin());
@@ -46,18 +58,16 @@ int main() {
     // Render the same impulse through the real AU, with no device and no
     // changes to the dry signal. Silence between runs drains the filter.
     auto impulse = [&](uint16_t angle, int16_t elevation) {
-        Direction prior{};
         std::array<double, Headphones::frames * 2> out{};
         for (int n = 0; n < 4; ++n) {
             std::memset(main, 0, sizeof(main));
             assert(h.begin());
             if (n == 3) {
                 h.direct()[0][8] = 12000;
-                h.add(angle, prior, elevation);
+                h.add(0, {angle, true, elevation});
             }
             h.finish(main);
         }
-        assert(prior.elevation == elevation);
         for (int i = 0; i < Headphones::frames; ++i)
             for (int c = 0; c < 2; ++c) out[2*i+c] = main[c][i];
         return out;
@@ -87,7 +97,21 @@ int main() {
     printf("dockyard +6.85/level correlation %.6f\n", shallow);
     assert(shallow < 0.9999);
 
-    Direction moving[48]{};
+    // A full sweep between the old grid points, including signed wrap.
+    // Distinct voices on the same block must keep their own exact angles.
+    for (int j = 0; j < 16; ++j) {
+        const int angle = 4096*j + 2048;
+        assert(h.begin());
+        for (unsigned i : {0u, 17u, Headphones::hardware - 1}) {
+            h.direct()[0][0] = 1000;
+            h.add(i, {uint16_t(angle + i), true, int16_t(2250 - 71 * int(i))});
+            const float degrees = (j < 8 ? j : j - 16) * 22.5f + 11.25f + i * (360.f / 65536);
+            assert(std::abs(bearing[i] - degrees) < 0.0001f);
+            assert(std::abs(height[i] - (2250 - 71 * int(i)) / 100.f) < 0.0001f);
+        }
+        h.finish(main);
+    }
+
     constexpr int blocks = 1200;
     double times[blocks];
     int64_t energy[2]{};
@@ -98,8 +122,8 @@ int main() {
         for (int i = 0; i < 48; ++i) {
             auto& voice = h.direct();
             voice[i % 3][(step * 7 + i * 11) % 160] = i % 2 ? -1500 : 1500;
-            h.add(uint16_t(step * 149 + i * 1365), moving[i],
-                  int16_t((step * 41 + i * 877) % 18001 - 9000));
+            h.add(i, {uint16_t(step * 149 + i * 1365), true,
+                  int16_t((step * 41 + i * 877) % 18001 - 9000)});
         }
         h.finish(main);
         times[step] = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
@@ -116,9 +140,9 @@ int main() {
     std::memset(main, 0, sizeof(main));
     main[0][1] = 900;
     h.direct()[0][1] = -150;
-    h.add(0xc000, last);
+    h.add(0, {0xc000, true});
     h.direct()[2][2] = 500;
-    h.add(0x8000, last);
+    h.add(1, {0x8000, true});
     simulateFailure = true;
     h.finish(main);
     assert(main[0][1] == 750 && main[2][2] == 500);
@@ -126,6 +150,17 @@ int main() {
     simulateFailure = false;
     assert(h.enable(true) && h.begin());
     h.finish(main);
+    // A partially failed position change must restore every original send.
+    assert(h.begin());
+    std::memset(main, 0, sizeof(main));
+    h.direct()[1][0] = 765;
+    h.add(0, {123, true});
+    rejectDirection = true;
+    h.direct()[0][2] = -400;
+    h.add(1, {234, true, 12});
+    h.finish(main);
+    assert(!h.enabled() && main[1][0] == 765 && main[0][2] == -400);
+    rejectDirection = false;
     assert(h.enable(false) && !h.begin());
 }
 """

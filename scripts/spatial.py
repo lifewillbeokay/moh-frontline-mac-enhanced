@@ -40,32 +40,29 @@ void SNDPLATFORM_set3dpos(int voice) {
     edit(audio, "AXVPB g_voices[AX_MAX_VOICES];", """AXVPB g_voices[AX_MAX_VOICES];
 static_assert(kFrameSamples == mixer::Headphones::frames);
 mixer::Headphones g_headphones;
-struct SpatialVoice {
-    mixer::Direction current, previous;
-};
-SpatialVoice g_positions[AX_MAX_VOICES];
+static_assert(AX_MAX_VOICES <= mixer::Headphones::hardware);
+mixer::Direction g_positions[AX_MAX_VOICES];
 void ClearDirections() {
-    std::fill_n(g_positions, AX_MAX_VOICES, SpatialVoice{});
+    std::fill_n(g_positions, AX_MAX_VOICES, mixer::Direction{});
     g_headphones.reset();
 }""")
-    edit(audio, "void MixVoice(AXPB& pb) {", """void MixVoice(AXPB& pb, SpatialVoice* source) {
-    auto& direct = source ? g_headphones.direct() : g_bus[kMain];""")
+    edit(audio, "void MixVoice(AXPB& pb) {", """void MixVoice(AXPB& pb, int index) {
+    auto& direct = index >= 0 ? g_headphones.direct() : g_bus[kMain];""")
     for channel, index in zip("LRS", range(3)):
         anchor = f"&pb.mix.vDelta{channel}, g_bus[kMain][{index}]"
         edit(audio, anchor, anchor.replace("g_bus[kMain]", "direct"))
     edit(audio, "        *send.vol = (u16)v;\n    }", """        *send.vol = (u16)v;
     }
-    if (source) g_headphones.add(source->current.angle, source->previous, source->current.elevation);""")
+    if (index >= 0) g_headphones.add(index, g_positions[index]);""")
     edit(audio, "    for (AXVPB& p : g_voices) {", """    const bool spatial = EnhancedMissionEnabled() && g_headphones.begin();
     int routed = 0;
     for (AXVPB& p : g_voices) {""")
     edit(audio, "            MixVoice(p.pb);", """            auto& source = g_positions[p.index];
-            if (spatial && (source.current.positioned || source.current.elevation != 0)) {
-                MixVoice(p.pb, &source);
+            if (spatial && (source.positioned || source.elevation != 0)) {
+                MixVoice(p.pb, p.index);
                 ++routed;
             } else {
-                source.previous = {};
-                MixVoice(p.pb, nullptr);
+                MixVoice(p.pb, -1);
             }""")
     edit(audio, "    u32 voices, voicesMost;", "    u32 voices, voicesMost;\n    int spatialPeak;")
     edit(audio, "    // The aux A callback replaces", """    if (spatial) {
@@ -85,7 +82,7 @@ void ClearDirections() {
 bool EnhancedSpatialActive() { return g_headphones.enabled(); }
 void EnhancedDirection(AXVPB* voice, u16 angle, bool placed) {
     if (voice && voice->index < AX_MAX_VOICES) {
-        auto& direction = g_positions[voice->index].current;
+        auto& direction = g_positions[voice->index];
         direction.angle = angle;
         direction.positioned = placed;
         if (!placed) direction.elevation = 0;
@@ -93,7 +90,7 @@ void EnhancedDirection(AXVPB* voice, u16 angle, bool placed) {
 }
 void EnhancedElevation(AXVPB* voice, s16 elevation) {
     if (voice && voice->index < AX_MAX_VOICES)
-        g_positions[voice->index].current.elevation = elevation;
+        g_positions[voice->index].elevation = elevation;
 }
 
 void AXInit(void) {
