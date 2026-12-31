@@ -10,6 +10,7 @@ from captions import integrate_captions
 from companions import integrate_companions
 from enhancements import integrate_enhancements
 from interaction import integrate_interaction
+from spatial import integrate_spatial
 from states import integrate_states
 from mission import integrate_mission
 from particles import integrate_particles
@@ -312,6 +313,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     integrate_mission(edit, files, ROOT)
     integrate_states(edit, files, ROOT)
     integrate_audio(edit, files, ROOT)
+    integrate_spatial(edit, files, ROOT)
     integrate_rumble(edit, files, ROOT)
     integrate_particles(edit, files, ROOT)
     integrate_captions(edit, files, ROOT)
