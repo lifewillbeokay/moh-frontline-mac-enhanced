@@ -10,14 +10,13 @@ GAME = r"""
 #include "satospkr.c"
 #include "sdspmix.c"
 SNDGS sndgs;
-extern "C" void pan(int speakers, int angle, AXVPB* voice) {
+extern "C" void pan(int speakers, int angle, AXVPB* voice, s16* gains) {
     auto& caps = sndgs.opts.caps;
     caps.speakers = speakers;
     caps.speakerAz[1][0] = caps.speakerAz[2][0] = 0x4000;
     caps.speakerAz[1][1] = caps.speakerAz[2][2] = 0xc000;
     caps.speakerAz[2][1] = 0x8000;
     SNDI_precalcaztospkrvol();
-    s16 gains[3]{};
     SNDI_aztospkrvol(angle, gains);
     SNDDRV_DSPMixerInit(speakers);
     __MIXChannel[0].axvpb = voice;
@@ -32,14 +31,52 @@ HOST = r"""
 #include <cmath>
 #include <cassert>
 extern "C" bool EnhancedMissionEnabled() { return true; }
-extern "C" void pan(int, int, AXVPB*);
+extern "C" void pan(int, int, AXVPB*, s16*);
+
+// Route a software impulse with the actual bank panner gains. Also report
+// the original aux return to compare against the unmodified stereo path.
+void software(int i, const s16* gains) {
+    mixer::SoftwareBlock block{};
+    block.begin(2);
+    auto& voice = block.voices[15];
+    voice.placed = true;
+    voice.angle = uint16_t(i << 8);
+    float r[160]{}, l[160]{};
+    float* out[] = {r, l};
+    block.before(15, out);
+    // Align with the resampled AX impulse in the fixture below.
+    r[47] = gains[0] * 0.5f;
+    l[47] = gains[1] * 0.5f;
+    block.after(15, out);
+    block.finish(out);
+    printf("5 %d %d %d\n", i, int(l[47]), int(r[47]));
+
+    mixer::Headphones::Bus main{};
+    int32_t* aux[] = {main[0], main[1], main[2]};
+    for (int n = 0; n < 3; ++n) {
+        assert(g_headphones.begin());
+        g_headphones.finish(main);
+    }
+    std::memset(main, 0, sizeof(main));
+    main[0][47] = int(l[47]);
+    main[1][47] = int(r[47]);
+    assert(g_headphones.begin());
+    EnhancedSoftwareMix(&block, aux);
+    assert(g_headphones.finish(main) == 1);
+    assert(!main[0][47] && !main[1][47]);
+    printf("6 %d", i);
+    for (int j = 0; j < 160; ++j) printf(" %d %d", main[0][j], main[1][j]);
+    puts("");
+}
 int main() {
     assert(!g_headphones.begin());
     assert(EnhancedSpatialAudio(true));
     for (int channels : {2, 3, 4}) {
         for (int i = 0; i < 256; i++) {
             AXVPB v{};
-            pan(channels == 4 ? 2 : channels, i << 8, &v);
+            s16 gains[3]{};
+            pan(channels == 4 ? 2 : channels, i << 8, &v, gains);
+            if (channels == 2) software(i, gains);
             v.pb.ve.currentVolume = 32768;
             v.pb.src.ratioHi = 1;
             v.pb.src.last_samples[2] = 16000;
@@ -141,6 +178,33 @@ def check(root):
         sum(a*a for a in front) * sum(b*b for b in rear))
     print(f"Front/rear correlation {correlation:.3f}")
     assert abs(correlation) < 0.95
+
+    # Original stereo cannot distinguish a reflection across the ear axis.
+    assert all(rows[5, i] == rows[5, (128-i) % 256] for i in range(256))
+    assert rows[5, 64][0] == rows[5, 192][1] == 0
+    assert rows[5, 64][1] == rows[5, 192][0] > 0
+    a, b = rows[6, 0], rows[6, 128]
+    corr = sum(x*y for x, y in zip(a, b)) / math.sqrt(sum(x*x for x in a)*sum(y*y for y in b))
+    assert abs(corr) < 0.95
+    errors, correlations = [], []
+    for i in range(256):
+        channels = [rows[6, i][c::2] for c in (0, 1)]
+        left, right = (sum(x*x for x in samples) for samples in channels)
+        pl, pr = (max(range(160), key=lambda j: abs(samples[j])) for samples in channels)
+        l, r, axl, axr, *ax = rows[4, i]
+        errors.append(abs(10 * math.log10((right / left) / (r / l))))
+        # A one-count rounding difference can swap tied peaks. Check each
+        # full ear response at zero lag and verify side delays separately.
+        for c, samples in enumerate(channels):
+            ref = ax[c::2]
+            correlations.append(sum(x*y for x, y in zip(ref, samples)) / math.sqrt(
+                sum(x*x for x in ref)*sum(y*y for y in samples)))
+        if i in (64, 192):
+            assert pl - pr == axl - axr
+            print(f"Software {i * 360 / 256:g}°, R/L {10 * math.log10(right/left):.2f} dB, L-R {pl-pr} samples")
+    print(f"Software front/rear correlation 1.000 -> {corr:.3f}, max AX difference "
+          f"{max(errors):.4f} dB, minimum ear correlation {min(correlations):.7f}")
+    assert max(errors) < 0.1 and min(correlations) > 0.9999
 
 
 if __name__ == "__main__":

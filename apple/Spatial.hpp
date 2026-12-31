@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SoftwareBlock.hpp"
 #include <AudioToolbox/AudioToolbox.h>
 #include <algorithm>
 #include <atomic>
@@ -40,7 +41,7 @@ public:
 
     // Only the serialized game-side AX mixer touches rendering state.
     bool enabled() const { return requested.load(); }
-    void reset() { active = false; }
+    void reset() { active = accepting = false; }
 
     bool begin() {
         if (!requested.load()) {
@@ -54,6 +55,8 @@ public:
             std::fill_n(placement, count, Direction{});
             active = true;
         }
+        accepting = true;
+        softwareCount = 0;
         failed = false;
         std::memset(input, 0, sizeof(input));
         std::memset(dry, 0, sizeof(dry));
@@ -77,9 +80,32 @@ public:
         }
     }
 
+    // The sound worker has already returned a complete, clamped native mix
+    // through aux A. Copy the matching dry voices before the worker wakes.
+    // Only apply the change to the aux return if the whole render succeeds.
+    void software(const SoftwareBlock& block, int32_t* const* aux) {
+        static_assert(frames == SoftwareBlock::frames);
+        if (!accepting || !block.any || (block.outputs != 2 && block.outputs != 3)) return;
+        for (unsigned i = 0; i < SoftwareBlock::slots; ++i) {
+            const auto& v = block.voices[i];
+            if (!v.placed) continue;
+            if (!position(hardware + i, {v.angle, true, v.height})) return;
+            std::memcpy(input[hardware + i], v.mono, sizeof(v.mono));
+            ++softwareCount;
+        }
+        // Driver order is R,L for stereo or R,S,L for surround.
+        std::memset(correction, 0, sizeof(correction));
+        for (int c = 0; c < block.outputs; ++c) {
+            int channel = (c + 1) % block.outputs;
+            for (int i = 0; i < frames; ++i)
+                correction[channel][i] = block.replacement[c][i] - aux[channel][i];
+        }
+    }
+
     // Keep the original direct sends until the entire render has succeeded.
     // The regular stereo limiter still handles the complete mix afterwards.
-    void finish(Bus& main) {
+    int finish(Bus& main) {
+        accepting = false;
         struct Stereo {
             UInt32 count;
             AudioBuffer channels[2];
@@ -89,19 +115,25 @@ public:
             fail();
             for (int c = 0; c < 3; ++c)
                 for (int i = 0; i < frames; ++i) main[c][i] += dry[c][i];
-            return;
+            return 0;
         }
         time.mSampleTime += frames;
-        if (flags & kAudioUnitRenderAction_OutputIsSilence) return;
+        if (softwareCount)
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i < frames; ++i) main[c][i] += correction[c][i];
+        if (flags & kAudioUnitRenderAction_OutputIsSilence) return softwareCount;
         for (int i = 0; i < frames; ++i) {
             main[0][i] += int32_t(left[i] * 32768.0f);
             main[1][i] += int32_t(right[i] * 32768.0f);
         }
+        return softwareCount;
     }
 
 private:
-    Bus dry{}, voice{};
-    static constexpr unsigned count = hardware;
+    Bus dry{}, voice{}, correction{};
+    bool accepting{};
+    int softwareCount{};
+    static constexpr unsigned count = hardware + SoftwareBlock::slots;
     Direction placement[count]{};
     bool failed{};
     AudioUnit unit{};

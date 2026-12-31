@@ -112,6 +112,61 @@ int main() {
         h.finish(main);
     }
 
+    // The original aux mix includes software dialogue plus non-positional
+    // voices and reverb. Check stereo and surround with an overlapping peak
+    // that was clipped by the original output stage.
+    mixer::SoftwareBlock block{};
+    for (int outputs : {2, 3}) {
+        float data[3][160]{};
+        float* out[] = {data[0], data[1], data[2]};
+        int32_t* aux[] = {main[0], main[1], main[2]};
+        block.begin(outputs);
+        data[0][66] = 29000;
+        data[1][66] = -1300;
+        data[2][66] = 140;
+        auto& a = block.voices[0];
+        auto& b = block.voices[15];
+        a.placed = b.placed = true;
+        a.angle = 16384;
+        b.angle = 49152;
+        b.height = -1250;
+        block.before(0, out);
+        data[0][66] += 12000;
+        block.after(0, out);
+        block.before(15, out);
+        data[outputs - 1][66] -= 4000;
+        block.after(15, out);
+        // Wet return and center-panned voices are mixed after capture.
+        data[0][66] += 100;
+        block.finish(out);
+        assert(a.mono[66] == 12000/32768.f && b.mono[66] == -4000/32768.f);
+        assert(block.replacement[0][66] == 29100);
+        for (bool fail : {false, true}) {
+            h.reset();
+            assert(h.enable(true) && h.begin());
+            std::memset(main, 0, sizeof(main));
+            for (int c = 0; c < outputs; ++c)
+                main[(c+1)%outputs][66] = std::clamp(int(data[c][66]), -32767, 32767);
+            Headphones::Bus original;
+            std::memcpy(original, main, sizeof(main));
+            h.software(block, aux);
+            simulateFailure = fail;
+            int count = h.finish(main);
+            simulateFailure = false;
+            if (fail) {
+                assert(!count && !std::memcmp(original, main, sizeof(main)));
+            } else {
+                assert(count == 2 && main[1][66] == 29100);
+                assert(main[0][66] == (outputs == 2 ? -1300 : 140));
+                assert(main[2][66] == (outputs == 2 ? 0 : -1300));
+                assert(bearing[64] == 90 && bearing[79] == -90 && height[79] == -12.5);
+            }
+        }
+        block.begin(1);
+        assert(!block.outputs && !block.any && !a.placed && !b.placed);
+    }
+    assert(h.enable(true));
+
     constexpr int blocks = 1200;
     double times[blocks];
     int64_t energy[2]{};
@@ -125,7 +180,24 @@ int main() {
             h.add(i, {uint16_t(step * 149 + i * 1365), true,
                   int16_t((step * 41 + i * 877) % 18001 - 9000)});
         }
-        h.finish(main);
+        block.begin(2);
+        float data[2][160]{};
+        float* out[] = {data[0], data[1]};
+        for (int slot = 0; slot < mixer::SoftwareBlock::slots; ++slot) {
+            auto& source = block.voices[slot];
+            source.placed = true;
+            source.angle = uint16_t(101 * step + slot * 4096);
+            source.height = int16_t((step * 23 + slot * 551) % 18001 - 9000);
+            block.before(slot, out);
+            data[slot % 2][(step + slot * 7) % 160] = 500.f;
+            block.after(slot, out);
+        }
+        block.finish(out);
+        int32_t* aux[] = {main[0], main[1], main[2]};
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 160; ++i) main[c][i] = int32_t(data[1-c][i]);
+        h.software(block, aux);
+        assert(h.finish(main) == mixer::SoftwareBlock::slots);
         times[step] = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
         for (int c = 0; c < 2; ++c)
             for (int x : main[c]) energy[c] += int64_t(x) * x;
@@ -133,7 +205,7 @@ int main() {
     }
     assert(energy[0] && energy[1]);
     std::sort(times, times + blocks);
-    printf("48 moving voices, 5 ms blocks, median %.0f us, p99 %.0f us, max %.0f us\n",
+    printf("48 AX + 16 software moving voices, 5 ms blocks, median %.0f us, p99 %.0f us, max %.0f us\n",
            times[blocks / 2], times[blocks * 99 / 100], times[blocks - 1]);
 
     assert(h.begin());
