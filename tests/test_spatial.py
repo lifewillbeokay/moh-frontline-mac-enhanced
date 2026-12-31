@@ -11,6 +11,7 @@ CHECK = r"""
 #include <AudioToolbox/AudioToolbox.h>
 #include <cassert>
 #include <chrono>
+#include <array>
 
 // Force one render failure after successful setup.
 static bool simulateFailure;
@@ -42,6 +43,50 @@ int main() {
     for (auto& channel : main)
         for (int x : channel) assert(x == 0);
 
+    // Render the same impulse through the real AU, with no device and no
+    // changes to the dry signal. Silence between runs drains the filter.
+    auto impulse = [&](uint16_t angle, int16_t elevation) {
+        Direction prior{};
+        std::array<double, Headphones::frames * 2> out{};
+        for (int n = 0; n < 4; ++n) {
+            std::memset(main, 0, sizeof(main));
+            assert(h.begin());
+            if (n == 3) {
+                h.direct()[0][8] = 12000;
+                h.add(angle, prior, elevation);
+            }
+            h.finish(main);
+        }
+        assert(prior.elevation == elevation);
+        for (int i = 0; i < Headphones::frames; ++i)
+            for (int c = 0; c < 2; ++c) out[2*i+c] = main[c][i];
+        return out;
+    };
+    auto similarity = [](const auto& a, const auto& b) {
+        double dot = 0, aa = 0, bb = 0;
+        for (int i = 0; i < int(a.size()); ++i) {
+            dot += a[i] * b[i];
+            aa += a[i] * a[i];
+            bb += b[i] * b[i];
+        }
+        assert(aa > 0 && bb > 0);
+        return dot / std::sqrt(aa * bb);
+    };
+    for (int az = 0; az < 65536; az += 8192) {
+        const auto up = impulse(az, 4500);
+        const auto down = impulse(az, -4500);
+        const auto level = impulse(az, 0);
+        const auto c = similarity(up, down);
+        printf("bearing %g, +45/-45 correlation %.5f, +45/level %.5f, -45/level %.5f\n",
+               az * 360.0 / 65536, c, similarity(up, level), similarity(down, level));
+        assert(c < 0.999 && similarity(up, level) < 0.999 && similarity(down, level) < 0.999);
+    }
+    assert(similarity(impulse(0, 9000), impulse(0, -9000)) < 0.999);
+    assert(similarity(impulse(0, 9000), impulse(0x8000, 9000)) > 0.999);
+    const auto shallow = similarity(impulse(7825, 685), impulse(7825, 0));
+    printf("dockyard +6.85/level correlation %.6f\n", shallow);
+    assert(shallow < 0.9999);
+
     Direction moving[48]{};
     constexpr int blocks = 1200;
     double times[blocks];
@@ -53,7 +98,8 @@ int main() {
         for (int i = 0; i < 48; ++i) {
             auto& voice = h.direct();
             voice[i % 3][(step * 7 + i * 11) % 160] = i % 2 ? -1500 : 1500;
-            h.add(uint16_t(step * 149 + i * 1365), moving[i]);
+            h.add(uint16_t(step * 149 + i * 1365), moving[i],
+                  int16_t((step * 41 + i * 877) % 18001 - 9000));
         }
         h.finish(main);
         times[step] = std::chrono::duration<double, std::micro>(Clock::now() - start).count();

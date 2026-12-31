@@ -1,5 +1,7 @@
 """Keep the EA driver in charge of voices and pass directions to the host."""
 
+from elevation import integrate_elevation
+
 
 def integrate_spatial(edit, files, root):
     weapon = "FrontlineDecompiled/src/game/weapon.cpp"
@@ -53,12 +55,12 @@ void ClearDirections() {
         edit(audio, anchor, anchor.replace("g_bus[kMain]", "direct"))
     edit(audio, "        *send.vol = (u16)v;\n    }", """        *send.vol = (u16)v;
     }
-    if (source) g_headphones.add(source->current.angle, source->previous);""")
+    if (source) g_headphones.add(source->current.angle, source->previous, source->current.elevation);""")
     edit(audio, "    for (AXVPB& p : g_voices) {", """    const bool spatial = EnhancedMissionEnabled() && g_headphones.begin();
     int routed = 0;
     for (AXVPB& p : g_voices) {""")
     edit(audio, "            MixVoice(p.pb);", """            auto& source = g_positions[p.index];
-            if (spatial && source.current.positioned) {
+            if (spatial && (source.current.positioned || source.current.elevation != 0)) {
                 MixVoice(p.pb, &source);
                 ++routed;
             } else {
@@ -82,8 +84,16 @@ void ClearDirections() {
 }
 bool EnhancedSpatialActive() { return g_headphones.enabled(); }
 void EnhancedDirection(AXVPB* voice, u16 angle, bool placed) {
+    if (voice && voice->index < AX_MAX_VOICES) {
+        auto& direction = g_positions[voice->index].current;
+        direction.angle = angle;
+        direction.positioned = placed;
+        if (!placed) direction.elevation = 0;
+    }
+}
+void EnhancedElevation(AXVPB* voice, s16 elevation) {
     if (voice && voice->index < AX_MAX_VOICES)
-        g_positions[voice->index].current = {angle, placed};
+        g_positions[voice->index].current.elevation = elevation;
 }
 
 void AXInit(void) {
@@ -111,3 +121,4 @@ void AXInit(void) {
         EnhancedMission(true);
         if (std::getenv("FE_SPATIAL") && !EnhancedSpatialAudio(true)) return 1;
     }""")
+    integrate_elevation(edit)

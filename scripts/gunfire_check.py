@@ -40,6 +40,9 @@ static void TestGunfire() {
     const float angle = (index < 8 ? index : 2) * 0.7853981634f;
     player->m_tm.TransformPoint(gun->m_aimOrigin,
         CVector3(65.f * sinf(angle), 65.f * cosf(angle), 8.f));
+    const float heights[] = {0, 7, -7, 45, -45, 30, -30, 15, 45, -45};
+    gun->m_aimOrigin.z = player->m_camera.m_localToWorld.m[3][2]
+                       + 65.f * tanf(heights[index] * 0.01745329252f);
     gun->m_aimDir = CVector3(0.6f, 0.f, -0.8f);
     gun->Shoot((EWeaponShootType)WEAPON_SHOOT_ONCE, 1.f, -1.f);
     gun->Update(1.f, false);
@@ -65,6 +68,11 @@ def instrument(name, source):
         anchor = "        int stop = 9;"
         return '#include <stdio.h>\nextern int testTick;\n' + replace_once(source, anchor, EVENT + anchor)
     if name == "ea/snd/snddrv.c":
+        elevation = "        EnhancedElevation(snddrv.voices[v->chanVoice[0]].axvpb, elevation);"
+        source = replace_once(source, elevation, elevation + r"""
+    if (v->bank == 1 && v->patch == 9 && snddrv.voices[v->chanVoice[0]].axvpb)
+        fprintf(stderr, "[height] %d %d\n", v->handle, elevation);
+""")
         anchor = "        EnhancedDirection(snddrv.voices[v->chanVoice[0]].axvpb, v->azimuth, placed);"
         return '#include <stdio.h>\nextern int testTick;\n' + replace_once(source, anchor, anchor + VOICE)
     source = state_check.instrument(name, source)
@@ -87,6 +95,12 @@ def check(module, spatial):
     log = (state_check.OUT / f"1_4-0-1{suffix}.log").read_text(errors="replace")
     rounds = re.findall(r"^\[round\] (.*)$", log, re.M)
     voices = re.findall(r"^\[rifle\] (\d+) (\d+) (\d+) (\d+)$", log, re.M)
+    heights = {}
+    for handle, value in re.findall(r"^\[height\] (\d+) (-?\d+)$", log, re.M):
+        heights.setdefault(handle, set()).add(int(value))
+    expected = [0, 700, -700, 4500, -4500, 3000, -3000, 1500, 0, 0] if spatial else [0] * 10
+    if list(heights.values()) != [{value} for value in expected]:
+        raise ValueError(f"Wrong rifle elevations, spatial={spatial}, {heights}")
     if len(trace) < 600 or len(rounds) != 10 or len(voices) != 10:
         raise ValueError(f"Incomplete replay ({len(trace)} ticks, {len(rounds)} shots, {len(voices)} voices)")
     for index, row in enumerate(voices):
@@ -106,7 +120,7 @@ def main():
         module = build(state_check.OUT, ("input", "Moh2", "weapon", "ea/snd/snddrv.c"), instrument)
         if check(module, False) != check(module, True):
             raise ValueError("Player state, shot velocity, event data or volume changed")
-    print("8 directions, player and Mono verified. Matching weapon traces and 600 updates.")
+    print("8 bearings and elevations, player and Mono verified. Matching weapon traces and 600 updates.")
 
 
 if __name__ == "__main__":
