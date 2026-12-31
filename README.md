@@ -43,6 +43,9 @@ This project is not endorsed by or affiliated with EA or its licensors.
   An enemy running into a wall while trying to start a patrol can turn
   and join the route on foot once the game finds a clear approach.
   This includes the guard beside the train in stage 1-4.
+- **[Firing past mortars](docs/Validation.md#mortar-collision).**
+  Player bullets can pass through gaps in the mortar model and hit an
+  exposed crew member. Shots that strike the equipment still stop there.
 - **[Enemy fire and cover](docs/Validation.md#enemy-fire-and-filtering).**
   When an enemy’s gun sticks through a solid door or wall, the shot starts
   on the shooter’s side so it can hit the cover. The game’s original rules
