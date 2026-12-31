@@ -6,6 +6,7 @@ from pathlib import Path
 
 from audio import integrate_audio
 from bodies import integrate_bodies
+from captions import integrate_captions
 from companions import integrate_companions
 from enhancements import integrate_enhancements
 from interaction import integrate_interaction
@@ -315,6 +316,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     integrate_spatial(edit, files, ROOT)
     integrate_rumble(edit, files, ROOT)
     integrate_particles(edit, files, ROOT)
+    integrate_captions(edit, files, ROOT)
     return files
 
 
