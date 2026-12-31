@@ -1,4 +1,4 @@
-"""Add Enhanced companion and train patrol recovery to the private game overlay."""
+"""Add Enhanced companion and patrol recovery to the private game overlay."""
 
 from interaction import GAME
 
@@ -12,7 +12,7 @@ def integrate_companions(edit, files, root):
     anchor = "        node->BeginUpdate(dt);\n    }"
     edit(scene, anchor, anchor + "\n    companion::update(*this, dt);")
     anchor = "void CScene::Reset() {"
-    edit(scene, anchor, anchor + "\n    companion::reset();\n    patrol::stall = {};")
+    edit(scene, anchor, anchor + "\n    companion::reset();\n    patrol::stalls = {};")
     anchor = "        FEBodyUnlink(anim);"
     edit(scene, anchor, anchor + "\n        if (anim == companion::tracked) companion::reset();")
     spline = GAME + "AISplinePath.cpp"
@@ -23,8 +23,7 @@ bool join(CAISplinePathTraversal&, CAIFilterObject&);
 }""")
     anchor = "        advance = CloseEnough(this, pos);"
     edit(spline, anchor, anchor + """
-        if (!advance && m_state == SPLINE_ASTAR && m_segmentIndex == 0 && filter &&
-            m_path && m_path->m_id == 77) {
+        if (!advance && m_state == SPLINE_ASTAR && m_segmentIndex == 0 && filter) {
             advance = patrol::join(*this, *filter);
         }""")
     files[GAME + "player.cpp"] += """

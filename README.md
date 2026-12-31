@@ -39,9 +39,10 @@ This project is not endorsed by or affiliated with EA or its licensors.
   Keep walking into a stationary roaming ally for about 1.25 seconds.
   If there's space, he'll try to move aside. Soldiers in combat, on
   scripted walks or holding cover keep their orders.
-- **[Train-yard patrol](docs/Validation.md#train-yard-patrol).**
-  The guard who can get stuck running into the train in stage 1-4 can
-  turn and rejoin his patrol on foot when the route ahead is clear.
+- **[Blocked patrols](docs/Validation.md#blocked-patrols).**
+  An enemy running into a wall while trying to start a patrol can turn
+  and join the route on foot once the game finds a clear approach.
+  This includes the guard beside the train in stage 1-4.
 - **[Enemy fire and cover](docs/Validation.md#enemy-fire-and-filtering).**
   When an enemy’s gun sticks through a solid door or wall, the shot starts
   on the shooter’s side so it can hit the cover. The game’s original rules

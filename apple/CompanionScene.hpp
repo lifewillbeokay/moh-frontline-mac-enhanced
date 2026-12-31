@@ -68,7 +68,7 @@ static bool separated(CScene& scene, CPlayerObject& player, CSoldierObject& ally
 
 // Sample the whole route at most 20 cm apart, including the landing.
 // The slightly enlarged body overlaps between samples.
-enum class Terrain { Level, RailRamp };
+enum class Terrain { Level, Patrol };
 
 static bool clear(CScene& scene, CSoldierObject& s, XY start, XY end, Terrain terrain = Terrain::Level) {
     const auto* world = scene.m_world->GetWorldBoundingVolume((ISceneNode::EVolumeType)0);
@@ -76,7 +76,7 @@ static bool clear(CScene& scene, CSoldierObject& s, XY start, XY end, Terrain te
     const float z = s.m_tm.m[3][2];
     const int actor = s.GetCollisionId();
     if (actor < 0 || actor >= 29) return false;
-    const bool ramp = terrain == Terrain::RailRamp;
+    const bool ramp = terrain == Terrain::Patrol;
     float feet = z;
     const XY delta = end - start;
     const int count = 1 + int(5 * std::sqrt(delta.squared()));
@@ -91,7 +91,7 @@ static bool clear(CScene& scene, CSoldierObject& s, XY start, XY end, Terrain te
 
         if (ramp) {
             // DetectGround keeps the root .04 above the floor. Follow
-            // the short incline beside the track, rejecting sudden ledges.
+            // short inclines but reject sudden ledges.
             float next = floor.m_pContacts->m_point.z + .04f;
             if (std::fabs(next - feet) > .22f) return false;
             feet = next;

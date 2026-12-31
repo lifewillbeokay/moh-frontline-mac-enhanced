@@ -95,33 +95,41 @@ two repeated frames during passage. These tests establish no guarantee
 of a locked frame rate. The exact reported doorway and other missions
 still need playtesting.
 
-## Train-yard patrol
+## Blocked patrols
 
-In stage `1_4`, the roamer beside the train can finish the pathfinding
-part of his approach while a solid surface still separates him from the
-first patrol point. The original arrival check needs the distance to that
-point to decrease. The collision solver keeps cancelling the movement
-toward it, so he can run in place indefinitely.
+The guard beside the train in stage `1_4` can finish his approach path
+while a solid surface still separates him from the first patrol point.
+Collision cancels his movement toward the point. The ordinary arrival
+check keeps waiting for the remaining distance to shrink.
 
-Only the Enhanced single-player guard on patrol 77 (placed actor 530,
-`SoldierA_Roamer`) can use this fallback. He must still be walking toward
-the start, within 0.5–1.0 world units of it, and pressing into the same
-side of a static obstruction. A moving actor, target, cover order, fall
-or forced animation disqualifies the attempt. He has to stay within
-0.10 units of his starting position for at least 1.25 seconds of game time.
+Enhanced single player checks for this failure when a soldier's initial
+patrol approach is complete and the normal arrival check still fails.
+The soldier must be a living enemy playing a movement animation, pressing
+against one static surface, 0.5–1.0 world units from the start. Targets,
+cover, follow orders, forced movement, falling and contact with another
+actor disqualify the attempt. There is no change to movement along a
+patrol, completion of a patrol, or other pathfinding modes.
 
-The check previews the original spline lookahead on a copy. The proposed
-point must be on the first segment, within 1.5 units and away from the
-obstruction. A capsule checks the route and the short ramp beside the rail.
-A blocked route requires another full wait. Success lets the game run its
-usual patrol entry event, steering, animation and collision handling.
-The recovery code never writes a position, heading or velocity.
+Each soldier must remain within 0.10 units horizontally and 0.10 units
+vertically for 1.25 seconds of continuous game time. A missed update,
+a change in the wall direction, a new route or a change in the primary
+script state restarts the wait. Up to 32 candidates can wait independently.
+Additional candidates keep their original behavior while the table is full.
+The table stores IDs and measurements, clears with the scene and travels
+with the rest of game memory when a state is restored.
+
+The check previews the game's next steering point on a copy of the route
+traversal. The point must remain on the first segment, within 1.5 units and
+away from the wall. The game checks the floor and body clearance along the
+approach, including short inclines. A failed check requires another full wait.
+Success allows the ordinary patrol entry event to run. The game controls
+turning, motion and collision throughout.
 
 Run `python3 -m unittest discover -s tests -p test_patrol.py -v` for
-synthetic timing, interruption, eligibility and blocked-exit cases. For
-a manual check, look down the tracks past the flatbed and wait by the
-freight car. If the guard reaches the blocked state, watch his feet as he
-turns and runs up the ramp. He can spot and attack the player afterward.
+timing, interruption, concurrent patrol, capacity and blocked-exit tests.
+For a manual check, look down the tracks past the flatbed and wait by the
+freight car. If the guard gets stuck, watch his feet as he turns and runs up
+the ramp. He can spot and attack the player afterward.
 
 ## Persistent bodies
 

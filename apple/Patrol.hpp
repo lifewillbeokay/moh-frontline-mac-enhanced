@@ -1,35 +1,52 @@
-// The first point of one train-yard patrol is behind a solid contact.
-// Allow the ordinary spline entry test to succeed after a sustained stall.
+// A blocked approach to the start of a patrol can outlive the path search.
 #pragma once
 #include "Companion.hpp"
 
 namespace patrol {
 using companion::XY;
 
-// No actor pointer survives a despawn or crosses a save boundary. Only the
-// single placed guard on this route can contribute samples.
-struct Stall {
-    unsigned lastFrame = 0;
-    float since = 0;
-    XY anchor{};
+// Script IDs identify the lifetime of an actor. Keep no pointers to scene
+// objects in the table. Inactive entries expire after one missed AI frame.
+struct Stalls {
+    struct Entry {
+        unsigned lastFrame;
+        int actor;
+        unsigned path, order;
+        float since, height;
+        XY anchor, normal;
+    };
+    Entry entries[32]{};
 
-    bool ready(unsigned frame, float now, XY position, XY toStart, XY normal) {
+    bool ready(int actor, unsigned path, unsigned order, unsigned frame, float now,
+               XY position, float height, XY toStart, XY normal) {
         const float d2 = toStart.squared();
         const float into = -toStart.dot(normal);
-        if (!(d2 >= .25f && d2 <= 1.f && into > 0 && into * into >= .9f * .9f * d2)) {
-            *this = {};
+        if (!(d2 >= .25f && d2 <= 1.f && into > 0 && into * into >= .9f * .9f * d2))
             return false;
+
+        Entry* free = nullptr;
+        for (auto& e : entries) {
+            if (!e.lastFrame || frame - e.lastFrame > 1) {
+                if (!free) free = &e;
+                continue;
+            }
+            if (e.actor != actor) continue;
+            if (e.lastFrame == frame) return false;
+            if (e.path != path || e.order != order || now < e.since ||
+                e.normal.dot(normal) < .90f || std::fabs(height - e.height) > .10f ||
+                (position - e.anchor).squared() > .10f * .10f) {
+                free = &e;
+                break;
+            }
+            e.lastFrame = frame;
+            if (now - e.since < 1.25f) return false;
+            // Even a rejected preview has to wait another full interval.
+            e = {};
+            return true;
         }
-        if (!lastFrame || frame != lastFrame + 1 || now < since ||
-            (position - anchor).squared() > .10f * .10f) {
-            anchor = position;
-            since = now;
-        }
-        lastFrame = frame;
-        if (now - since < 1.25f) return false;
-        // A failed clearance test may retry only after another full wait.
-        *this = {};
-        return true;
+        // Saturation leaves every existing patrol and the new actor alone.
+        if (free) *free = {frame, actor, path, order, now, height, position, normal};
+        return false;
     }
 };
 
