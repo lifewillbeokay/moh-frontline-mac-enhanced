@@ -95,6 +95,34 @@ two repeated frames during passage. These tests establish no guarantee
 of a locked frame rate. The exact reported doorway and other missions
 still need playtesting.
 
+## Train-yard patrol
+
+In stage `1_4`, the roamer beside the train can finish the pathfinding
+part of his approach while a solid surface still separates him from the
+first patrol point. The original arrival check needs the distance to that
+point to decrease. The collision solver keeps cancelling the movement
+toward it, so he can run in place indefinitely.
+
+Only the Enhanced single-player guard on patrol 77 (placed actor 530,
+`SoldierA_Roamer`) can use this fallback. He must still be walking toward
+the start, within 0.5–1.0 world units of it, and pressing into the same
+side of a static obstruction. A moving actor, target, cover order, fall
+or forced animation disqualifies the attempt. He has to stay within
+0.10 units of his starting position for at least 1.25 seconds of game time.
+
+The check previews the original spline lookahead on a copy. The proposed
+point must be on the first segment, within 1.5 units and away from the
+obstruction. A capsule checks the route and the short ramp beside the rail.
+A blocked route requires another full wait. Success lets the game run its
+usual patrol entry event, steering, animation and collision handling.
+The recovery code never writes a position, heading or velocity.
+
+Run `python3 -m unittest discover -s tests -p test_patrol.py -v` for
+synthetic timing, interruption, eligibility and blocked-exit cases. For
+a manual check, look down the tracks past the flatbed and wait by the
+freight car. If the guard reaches the blocked state, watch his feet as he
+turns and runs up the ramp. He can spot and attack the player afterward.
+
 ## Persistent bodies
 
 [Persistent bodies](PersistentBodies.md) describes the controlled Seaside
