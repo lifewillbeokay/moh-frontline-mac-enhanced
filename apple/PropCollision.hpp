@@ -1,14 +1,10 @@
-// A second test for player bullets that already touched a mortar's box.
+// A second test for player bullets that already touched a supported prop's box.
 #pragma once
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 
-namespace mortar {
-inline bool eligible(bool campaign, bool multiplayer, const char* script) {
-    return campaign && !multiplayer && script && !std::strcmp(script, "Mortar");
-}
-
+namespace prop_collision {
 struct Vec {
     double x, y, z;
     Vec operator-(Vec b) const { return {x - b.x, y - b.y, z - b.z}; }
@@ -75,4 +71,4 @@ bool trace(Hit& hit, Vec dir, const uint8_t* list, unsigned bytes, unsigned flag
     }
     return true;
 }
-} // namespace mortar
+} // namespace prop_collision

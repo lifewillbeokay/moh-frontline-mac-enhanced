@@ -1,24 +1,30 @@
 // Included in scene.cpp before the fast collision pass.
 #pragma once
-#include "Mortar.hpp"
+#include "PropCollision.hpp"
 #include "game/SClsnContact.h"
 #include "game/projectilebullet.h"
 #include "game/staticmesh.h"
 
 extern "C" bool EnhancedMissionEnabled();
 
-namespace mortar {
+namespace prop_collision {
+inline bool eligible(const CStaticObject& prop, const char* script) {
+    if (!script) return false;
+    if (!std::strcmp(script, "Mortar")) return true;
+    // Leave scripted vehicles alone, including those paused on a path.
+    return !std::strcmp(script, "KubelwagenIdle") && prop.IsDrawEnabled() &&
+           prop.m_pathState == CStaticObject::PATH_NONE && !prop.IsScriptMoving();
+}
+
 // Return false only for a confirmed gap. The ordinary earliest-hit
 // comparison still resolves soldiers, terrain and any other cover.
 inline bool keep(CCollision& clsn, CBullet& bullet, float dt) {
     // CWeapon assigns collision ID 3 to player projectiles, 9 to throws.
-    if (bullet.m_collisionId != 3) return true;
+    if (bullet.m_collisionId != 3 || !EnhancedMissionEnabled() || g_bInMultiplayerMode) return true;
     auto* other = clsn.m_pNode0 == &bullet ? clsn.m_pNode1 : clsn.m_pNode0;
     auto* prop = other->AsStaticObject();
     auto* bs = prop ? prop->m_pScriptObject : nullptr;
-    if (!bs || !bs->m_class ||
-        !eligible(EnhancedMissionEnabled(), g_bInMultiplayerMode, bs->m_class->m_name))
-        return true;
+    if (!bs || !bs->m_class || !eligible(*prop, bs->m_class->m_name)) return true;
     auto* shot = bullet.AsProjectile();
     if (!shot || !shot->m_pFiredBy || !shot->m_pFiredBy->AsPlayerObject() || !prop->m_pMesh ||
         prop->m_numAnimFrames || (prop->m_flags & 1) || !clsn.m_pContacts || clsn.m_numContacts != 1)
@@ -67,4 +73,4 @@ inline bool keep(CCollision& clsn, CBullet& bullet, float dt) {
     contact->m_normal = CVector3(n.x / length, n.y / length, n.z / length);
     return true;
 }
-} // namespace mortar
+} // namespace prop_collision

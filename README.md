@@ -43,6 +43,9 @@ This project is not endorsed by or affiliated with EA or its licensors.
   An enemy running into a wall while trying to start a patrol can turn
   and join the route on foot once the game finds a clear approach.
   This includes the guard beside the train in stage 1-4.
+- **[Parked Kübelwagen](docs/Validation.md#parked-kübelwagen).**
+  Shots can cross the open cabin in stage 3-1. The vehicle's body and
+  wheels still provide cover.
 - **[Firing past mortars](docs/Validation.md#mortar-collision).**
   Player bullets can pass through gaps in the mortar model and hit an
   exposed crew member. Shots that strike the equipment still stop there.
