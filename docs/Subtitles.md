@@ -43,7 +43,17 @@ and [sample decoders](https://github.com/chocoguy/FrontlineRewritten/blob/324037
 It also handles the separate voice banks, first-patch DSP addressing and
 15-byte EA-XA blocks.
 
-## Enable reviewed D-Day lines
+## Try a local draft
+
+Run the transcription command without the stage argument for the campaign.
+The default build skips unreviewed recordings. To try a first pass before
+review, run `python3 scripts/captions.py --preview`, then `./scripts/build.sh`.
+This uses local drafts where reviewed text is missing and skips pages it
+cannot fit. Drafts can mishear names, short commands and numbers. To go back,
+run `python3 scripts/captions.py --reviewed-only` and rebuild. A reviewed
+entry always takes priority. This choice stays in the ignored draft folder.
+
+## Enable reviewed campaign lines
 
 Edit the `approved` list in each private draft you have verified. Each pair
 contains a start in seconds from the start of the voice and the spoken words
@@ -77,3 +87,58 @@ The first compares fixed-step player, weapon, soldier-count and objective
 samples with the toggle off and on. The second measures real-time 3× Metal
 presentation with a separate test module, an offscreen 60 Hz display and a
 temporary memory card. Both check the captain's opening voice in 6_2.
+
+
+## Coverage checks
+
+Run `python3 scripts/captions.py` for counts by stage. Add `--check` to
+require all 305 blank English records to have reviewed text. Run
+`python3 -m unittest discover -s tests -p test_captions.py -v` to exercise
+each available source against a mock voice and font. This checks time,
+layout bounds, interruptions and expiry independently of the mission scripts.
+
+The nine stages with gaps are 6_1, 6_2, 1_1, 2_1, 2_2, 2_3, 3_1, 3_3 and
+5_1. Multiple banks can contain the same recording. At build time each
+source binds to its exact audio digest. At playback the selected patch number,
+rate, sample count and stage identify the local page sequence. The build
+rejects conflicting identities. The other 409 English records use the
+original text. Counts refer to stored cues. Some may never fire in play.
+
+## Local validation on Apple M1
+
+The local review covered all 235 distinct recordings. The full table mapped
+305 sources to 291 distinct playback keys. Synthetic voice and font checks
+exercised every source through every timed page and expiry. No campaign audio
+or reviewed text is part of this repository.
+
+A private comparison against the game code at `4ac24e0` used a fixed
+random seed, single-step updates, scripted movement, look and fire,
+subtitles enabled, and a fresh temporary card for each run. The nine affected
+stage openings matched on all 5,369 common samples of position, health,
+weapon, ammo, soldier counts and objective status. These measurements cover
+the opening of each stage. They cannot establish that every voice is reachable
+or that every line is audible on a full playthrough.
+
+The final timing runs used the build including spatial audio support with
+its default setting, Metal at 3×, 16:10, MSAA off, and a 60 Hz offscreen
+display. The route walks toward the captain, fires and walks again. Each
+11–33 second window had 1,318 game ticks and 1,318 retraces. Timing varied
+on a shared machine.
+
+| Order | Subtitles | Distinct FPS during speech (14–23 s) | Distinct FPS (11–33 s) | p99 gap (ms) | Max gap (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| First | Off | 60.00 | 59.86 | 16.79 | 35.31 |
+| Second | On | 59.89 | 59.68 | 16.85 | 82.71 |
+| Third | On | 59.89 | 59.55 | 17.39 | 92.78 |
+| Fourth | Off | 59.89 | 59.68 | 16.87 | 48.34 |
+
+The two enabled runs each repeated one frame during the speech window.
+All gaps over 50 ms fell outside the speech. Their cause remains unconfirmed.
+
+In a separate 4:3 bunker test, a quick save at update 365 was loaded at
+update 620. The next 220 gameplay samples, page numbers and elapsed caption
+times matched, including the change to the final phrase. A separate 16:10
+capture showed all three pages inside the HUD. The original Spanish and
+Italian text was used for context and spellings. The spoken audio took
+priority where translations disagreed. Some wording in a heavily accented
+loudspeaker announcement in 5_1 remains uncertain.

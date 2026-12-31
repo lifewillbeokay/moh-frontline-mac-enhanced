@@ -23,9 +23,13 @@ def probe(name, source, timing=False):
             source, "    if (added) captions::draw(m_pSubtitleFont);",
             r'''    if (added) {
         auto& active = captions::playing;
-        if (active.elapsed < 0.06f || active.page)
+        static int lastHandle = -1, lastPage = -1;
+        if (active.handle != lastHandle || active.page != lastPage) {
             fprintf(stderr, "[caption] patch=%d page=%d time=%.3f\n",
                     active.line->patch, active.page, active.elapsed);
+            lastHandle = active.handle;
+            lastPage = active.page;
+        }
         captions::draw(m_pSubtitleFont);
     }''')
     if name == "input":
