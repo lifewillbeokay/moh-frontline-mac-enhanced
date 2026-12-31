@@ -42,3 +42,38 @@ The bank reader follows [Edgar Zarco's speech catalog](https://github.com/chocog
 and [sample decoders](https://github.com/chocoguy/FrontlineRewritten/blob/3240378ee16ae5d4131519830c796a653b28e401/platform/src/sound/decode.cpp).
 It also handles the separate voice banks, first-patch DSP addressing and
 15-byte EA-XA blocks.
+
+## Enable reviewed D-Day lines
+
+Edit the `approved` list in each private draft you have verified. Each pair
+contains a start in seconds from the start of the voice and the spoken words
+for that page. For example, a synthetic two-page entry looks like this.
+
+```json
+"approved": [[0, "Test message."], [2.5, "Second part."]]
+```
+
+Use increasing times within the recording. Each page must fit four rows of
+26 characters in the original font. The build rejects invalid pages. Leave
+the list empty to skip a recording. Rebuild with `./scripts/build.sh` and
+enable **Subtitles** in the Enhanced pause menu. Nothing is downloaded or
+transcribed while playing. The generated header and the app are private.
+
+The new English pages follow the toggle, including orders whose translations
+are always visible in other languages. Existing nonempty captions, their
+display rules and Classic gameplay stay on the original path. A new order
+takes priority over incidental shouts. An original subtitle has priority
+over the supplement. The page clock stops during pause and goes back with a
+quick load. Leaving a voice early cancels its remaining pages.
+
+For a reviewed bunker opening, run the following after building.
+
+```sh
+python3 scripts/caption_check.py 6_2 6_1
+python3 scripts/caption_check.py --timing
+```
+
+The first compares fixed-step player, weapon, soldier-count and objective
+samples with the toggle off and on. The second measures real-time 3× Metal
+presentation with a separate test module, an offscreen 60 Hz display and a
+temporary memory card. Both check the captain's opening voice in 6_2.
