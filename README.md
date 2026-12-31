@@ -24,7 +24,8 @@ This project is not endorsed by or affiliated with EA or its licensors.
   peaks, prevents short audio loops during hitches and corrects distortion
   when resampling. Surround mixes the rear channel into both speakers.
 - **[Spatial audio for headphones](#spatial-audio-for-headphones).** Give
-  footsteps, gunfire and impacts cues for direction and height.
+  footsteps, gunfire, impacts and positional dialogue cues for direction
+  and height.
 - **[Mouse and crouch controls](docs/Input.md).** Click through the campaign
   menus, see mouse turns sooner, tune aim and scope speeds separately and
   choose **Hold** or **Toggle** for crouch.
@@ -131,12 +132,15 @@ muzzle when each shot is fired. Your own weapon stays centered. A bullet
 passing you or hitting a wall can sound like it comes from a different
 direction.
 
-For mono effects with a world position, Enhanced measures height from
-your in-game camera. Apple’s headphone renderer uses the horizontal and
-vertical angles to change the timing and tone at each ear. Try listening
-from the foot of a tower. A distant shooter just above the horizon gives
-a subtler cue. There’s no head tracking. Music, reverb, stereo tracks and
-sounds without a game position keep their usual mix. See the
+When the game gives a mono voice a world position, you can also hear
+where the speaker is standing. Try turning away from a nearby soldier
+while he talks. Lines with no position keep the original mix.
+
+Enhanced measures height from your in-game camera. Apple’s headphone
+renderer uses the horizontal and vertical angles to change the timing
+and tone at each ear. Try listening from the foot of a tower. A distant
+shooter just above the horizon gives a subtler cue. There’s no head
+tracking. Music, reverb and stereo tracks keep their usual mix. See the
 [directional tests](docs/Validation.md#spatial-audio).
 
 ### Fire sounds in Enhanced

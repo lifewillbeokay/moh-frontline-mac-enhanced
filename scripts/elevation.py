@@ -15,7 +15,8 @@ def integrate_elevation(edit):
     edit(interface, "int AEMS_UpdateEvent(void*, int);", """s16 SoundElevation(const CVector3& source);
 int AEMS_UpdateEvent(void*, int, s16 elevation = 0);""")
     edit(interface, "int AEMS_SendEvent(void*);", "int AEMS_SendEvent(void*, s16 elevation = 0);")
-    edit(sound, "static inline int SendEvent(int* event) {", """extern "C" bool EnhancedSpatialActive();
+    edit(sound, "static inline int SendEvent(int* event) {", """#include "ea/snd/SoftwareBlock.hpp"
+extern "C" bool EnhancedSpatialActive();
 int BeginAtElevation(void*, s16);
 int UpdateAtElevation(int, void*, s16);
 
@@ -29,7 +30,8 @@ s16 SoundElevation(const CVector3& source) {
     const float horizontal = sqrtf(x*x + y*y);
     if (!isfinite(horizontal) || !isfinite(z) || (horizontal < 0.01f && fabsf(z) < 0.01f))
         return 0;
-    return (s16)roundf(atan2f(z, horizontal) * 5729.57795f);
+    s16 angle = (s16)roundf(atan2f(z, horizontal) * 5729.57795f);
+    return angle ? angle : mixer::levelSource;
 }
 
 static inline int SendEvent(int* event, s16 elevation = 0) {""")

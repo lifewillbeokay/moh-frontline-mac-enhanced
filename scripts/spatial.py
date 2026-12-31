@@ -1,5 +1,6 @@
 """Keep the EA driver in charge of voices and pass directions to the host."""
 
+from dialogue import integrate_dialogue
 from elevation import integrate_elevation
 
 
@@ -65,8 +66,9 @@ void ClearDirections() {
                 MixVoice(p.pb, -1);
             }""")
     edit(audio, "    u32 voices, voicesMost;", "    u32 voices, voicesMost;\n    int spatialPeak;")
-    edit(audio, "    // The aux A callback replaces", """    if (spatial) {
-        g_headphones.finish(g_bus[kMain]);
+    edit(audio, "    if (EnhancedMissionEnabled())\n        mixer::downmix(",
+         """    if (spatial) {
+        routed += g_headphones.finish(g_bus[kMain]);
         if (g_log.on) {
             g_log.spatialPeak = std::max(g_log.spatialPeak, routed);
             if (g_log.frames == 199) {
@@ -75,11 +77,15 @@ void ClearDirections() {
             }
         }
     }
-    // The aux A callback replaces""")
+    if (EnhancedMissionEnabled())
+        mixer::downmix(""")
     edit(audio, "void AXInit(void) {", """bool EnhancedSpatialAudio(bool enabled) {
     return g_headphones.enable(enabled && EnhancedMissionEnabled());
 }
 bool EnhancedSpatialActive() { return g_headphones.enabled(); }
+void EnhancedSoftwareMix(const mixer::SoftwareBlock* block, s32** aux) {
+    g_headphones.software(*block, aux);
+}
 void EnhancedDirection(AXVPB* voice, u16 angle, bool placed) {
     if (voice && voice->index < AX_MAX_VOICES) {
         auto& direction = g_positions[voice->index];
@@ -119,3 +125,4 @@ void AXInit(void) {
         if (std::getenv("FE_SPATIAL") && !EnhancedSpatialAudio(true)) return 1;
     }""")
     integrate_elevation(edit)
+    integrate_dialogue(edit, files, root)

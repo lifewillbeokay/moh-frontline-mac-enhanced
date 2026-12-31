@@ -371,11 +371,20 @@ distance. Crouching moves the listener. Aiming up or down leaves the horizon
 level. The sound bank carries the angle separately for each event and voice,
 including delayed starts and updates. The game’s distance field stays intact.
 
-The host reserves a separate input for each AX slot. At each 5 ms block
+The host reserves a separate input for each AX and software slot. At each 5 ms block
 it updates that input if the bearing or height has changed. This keeps
 each voice's filter history independent as sources move. Apple’s Spatial Mixer
 uses the high-quality HRTF algorithm, with its own distance attenuation
 and reverb disabled. The original stereo limiter still runs on the sum.
+
+Some mono dialogue plays through the software mixer. For bank voices with
+a world position, Enhanced measures each voice’s dry contribution as the
+original mixer applies its gain and pan. The voice travels with the same
+160 samples the sound worker returns to AX. On success, the host uses the
+mix without those dry sends and adds their headphone render. On failure,
+the full original return is still available. Streams, stereo material,
+local lines and wet sends keep the original route. The software mixer
+checks the voice handle so a reused slot cannot inherit an old position.
 
 The app creates the Audio Unit only when asked. If setup fails, Settings
 shows that the original mix is playing. A failed render returns the original
@@ -390,6 +399,7 @@ temporary cards and offscreen Metal. They do not play through the speakers.
 python3 tests/test_spatial.py
 python3 scripts/spatial_check.py
 python3 scripts/gunfire_check.py
+python3 scripts/dialogue_check.py
 python3 scripts/state_check.py --spatial 6_2 1_1
 python3 scripts/benchmark.py --scene bunker
 python3 scripts/benchmark.py --scene bunker --spatial
@@ -414,6 +424,19 @@ dockyard. On this M1, the +45° and −45° signals had correlations of 0.55
 to 0.89. At a bearing of 43°, a source 6.85° up had a correlation of 0.956
 with the level signal. This is a much smaller difference.
 
+The software sweep uses the game’s stereo pan table and identical mono
+impulses at all 256 bearings. At the front and rear, waveform correlation
+moved from 1.000 in the original mix to 0.613 on headphones. At the sides,
+the nearer ear led by 23–24 samples. The largest difference from AX in
+right/left energy ratio was 0.003 dB. Every corresponding ear waveform
+had a zero-lag correlation above 0.99999. Full-waveform comparison avoids
+mistaking two peaks tied within one rounding step for a timing change.
+
+The dialogue check plays a dockyard software bank cue at eight bearings
+and two extra heights. It checks the directions attached to non-silent
+blocks, including level and straight ahead. A local copy stays in the
+original mix. The test compares 750 updates with headphones off and on.
+
 The gunfire check starts stage `1_4` with an empty temporary card. It fires
 a soldier’s Kar98 from eight virtual muzzle positions around the listener
 at elevations from −45° to +45°, including ±7°. It then checks an off-center
@@ -433,9 +456,10 @@ distance as a local sound.
 
 The sweep also checks each voice’s AX state and reverb send against the
 unmodified routing at every angle. The separate stress test runs 1,200
-blocks with 48 moving voices, resets a pending impulse and simulates an
-Audio Unit failure and a rejected direction change. In one run on this M1,
-the spatial stage took 0.309 ms at p99 and 0.409 ms at worst. This excludes
+blocks with 48 moving AX voices and 16 moving software voices. It checks
+a reset with an impulse pending, a rejected direction, a failed render
+and overlapping voices with clipped stereo and surround returns. In one
+run on this M1, the spatial stage took 0.474 ms at p99 and 0.667 ms at worst. This excludes
 decoding, reverb, limiting and device output.
 
 In a separate local comparison we rendered an impulse at each of 16
@@ -446,7 +470,8 @@ energy ratio against a direct Apple HRTF render fell from 1.70 dB to
 0.0075 dB. The maximum fell from 4.77 dB to 0.027 dB. The largest error
 in the separation between ear peaks fell from 12 samples to zero. The
 16 aligned bearings at zero height were controls, within 0.02 dB in
-both runs. These are renderer comparisons, not human localization scores.
+both runs. These measurements describe the renderer. Listener accuracy
+can vary.
 
 The fixed-step comparison starts the bunker and Seaside directly with the
 same seed. It saves at update 180, walks, turns and requests fire, then
