@@ -357,3 +357,59 @@ reused 98 blocks in 2,400 reads. Enhanced reused zero and completed
 1,200 sound-server updates. Enhanced reached 1.82× full scale before
 limiting and zero output samples reached the 16-bit limits. Combat and
 timing vary between runs. This check runs without a physical output device.
+
+### Spatial audio
+
+Enhanced passes each positioned mono AX voice’s azimuth to the Mac mixer
+before the stereo pan loses its front/back information. The game keeps
+control of voice allocation, sample positions, envelope ramps, distance,
+auxiliary sends and timing. The original Mono setting bypasses the effect.
+The host blends each direct signal between 16 directions around the listener
+and crossfades a change of angle over one 5 ms block. Apple’s Spatial Mixer
+uses the high-quality HRTF algorithm, with its own distance attenuation
+and reverb disabled. The original stereo limiter still runs on the sum.
+
+The app creates the Audio Unit only when asked. If setup fails, Settings
+shows that the original mix is playing. A failed render returns the original
+direct sends for that block and switches spatial audio off. The game’s
+in-memory saves keep the voice directions. The renderer stays on the host
+and discards its previous audio when the player loads a state.
+
+Run these on Apple silicon after building. The tests use synthetic impulses,
+temporary cards and offscreen Metal. They do not play through the speakers.
+
+```sh
+python3 tests/test_spatial.py
+python3 scripts/spatial_check.py
+python3 scripts/state_check.py --spatial 6_2 1_1
+python3 scripts/benchmark.py --scene bunker
+python3 scripts/benchmark.py --scene bunker --spatial
+```
+
+The sweep passes a 16,000-unit impulse through the prepared game’s speaker
+table, DSP pan ramps, AX mixer and limiter at all 256 azimuth steps. Original
+Stereo produced identical left/right pairs for each front angle and its
+rear reflection. At 0° and 180° both channels peaked at 11,967. At 90°
+only the right channel played, at 270° only the left. Original Surround
+gave a centered rear peak of 11,312 after downmixing.
+
+With spatial audio on, a side impulse reached the nearer ear 23–24 samples
+earlier (about 0.72–0.75 ms at 32 kHz). The nearer ear received 13–14 dB
+more energy. Front and rear waveforms differed, with a normalized correlation
+of 0.613 on this Mac. These numbers describe the signal. How reliably a
+listener can locate it still depends on the headphones and listener.
+
+The sweep also checks each voice’s AX state and reverb send against the
+unmodified routing at every angle. The separate stress test runs 1,200
+blocks with 48 moving voices, resets a pending impulse and simulates an
+Audio Unit failure. The M1 run measured 0.253 ms at p99 for the spatial
+stage alone against the 5 ms block interval. This test excludes decoding,
+reverb, limiting and device output.
+
+The fixed-step comparison starts the bunker and Seaside directly with the
+same seed. It saves at update 180, walks, turns and requests fire, then
+loads at 300. It checks position, health, weapon, ammo totals, soldier
+counts and objective flags on every common update. The bunker starts
+without ammunition. Seaside verifies a successful player shot. The separate
+3× Metal benchmark uses the normal game clock. Compare distinct frames
+and game ticks separately. Sound localization still needs a listening test.

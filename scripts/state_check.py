@@ -1,6 +1,7 @@
 """Exercise the real frame boundary in a private module with a disposable card."""
 import argparse
 import os
+import re
 import subprocess
 import tempfile
 
@@ -64,9 +65,10 @@ def instrument(name, source):
     return replace_once(source, "            states::point();", ROUTE)
 
 
-def run(module, stage, loads, *, enhanced=True):
+def run(module, stage, loads, *, enhanced=True, spatial=False, duration=12):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))}
-    path = OUT / f"{stage}-{loads}-{int(enhanced)}.log"
+    suffix = "-spatial" if spatial else ""
+    path = OUT / f"{stage}-{loads}-{int(enhanced)}{suffix}.log"
     with tempfile.TemporaryDirectory(dir=OUT) as directory, path.open("w") as log:
         env.update(
             FRONTLINE_CARD_A=directory, FRONTLINE_GAME_IMAGE=str(module),
@@ -76,12 +78,24 @@ def run(module, stage, loads, *, enhanced=True):
         )
         if enhanced:
             env["FE_MISSION"] = "1"
-        seconds = 12 + loads // 4
+        if spatial:
+            env.update(FE_SPATIAL="1", FRONTLINE_AUDIO_LOG="1")
+        seconds = duration + loads // 4
         subprocess.run([RUNNER, DISC, str(seconds), "-", ""], env=env, stdout=log,
                        stderr=subprocess.STDOUT, timeout=seconds + 30, check=True)
         if os.listdir(directory):
             raise ValueError("Unexpected card write")
     text = path.read_text(errors="replace")
+    if spatial:
+        counts = re.findall(r"\[spatial\] (\d+) directional voices", text)
+        if not counts or "Render failed" in text:
+            raise ValueError(f"Missing spatial render in {stage}")
+        if stage == "1_1" and "[check] player shot" not in text:
+            raise ValueError("Missing successful shot on Seaside")
+        peak = max(map(int, counts))
+        if stage == "6_2" and not peak:
+            raise ValueError("No directional effects in the bunker")
+        print(stage, "peak directional voices", peak, flush=True)
     return validate(text, stage, loads if enhanced else 0)
 
 
@@ -109,6 +123,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--loads", type=int, default=1)
     p.add_argument("--all", action="store_true", help="Check every stage opening")
+    p.add_argument("--spatial", action="store_true", help="Compare with headphone rendering enabled")
     p.add_argument("--compare", action="store_true", help="Replay with shortcuts disabled")
     p.add_argument("stages", nargs="*", default=["6_2"])
     args = p.parse_args()
@@ -118,7 +133,15 @@ def main():
     OUT.mkdir(exist_ok=True)
     module = build(OUT, ("input", "Moh2"), instrument)
     for stage in STAGES if args.all else args.stages:
-        trace = run(module, stage, args.loads)
+        trace = run(module, stage, args.loads, duration=20 if args.spatial else 12)
+        if args.spatial:
+            headphones = run(module, stage, args.loads, spatial=True, duration=20)
+            common = min(len(trace), len(headphones))
+            if common < 600:
+                raise ValueError(f"Only {common} common updates in {stage}")
+            if trace[:common] != headphones[:common]:
+                raise ValueError(f"Gameplay mismatch with headphone rendering in {stage}")
+            print(stage, common, "matching updates with spatial audio", flush=True)
         if args.compare:
             control = run(module, stage, 1, enhanced=False)
             # Compare the first pass, including time *after* saving.

@@ -22,6 +22,8 @@ disc image**. The repository contains no game data or ready-to-play app.
 - **[Audio fixes](docs/Validation.md#enhanced-mixer).** Enhanced limits loud
   peaks, prevents short audio loops during hitches and corrects distortion
   when resampling. Surround mixes the rear channel into both speakers.
+- **[Spatial audio for headphones](#spatial-audio-for-headphones).** Give
+  footsteps, gunfire and impacts distinct front and rear cues.
 - **[Mouse and crouch controls](docs/Input.md).** Click through the campaign
   menus, see mouse turns sooner, tune aim and scope speeds separately and
   choose **Hold** or **Toggle** for crouch.
@@ -114,6 +116,20 @@ through the game’s pause menu. Controls and the FPS counter update
 immediately. Picture changes take effect on restart. Finish a stage and
 save to the campaign card before choosing **Restart Game…** to keep
 your progress.
+
+### Spatial audio for headphones
+
+In Enhanced, put on stereo headphones and choose **F1 → Audio → Spatial
+audio**. The switch starts off, applies when you toggle it and stays set
+between launches. Use **Stereo** in the original game’s audio options.
+For comparison, try turning around near a stationary enemy, then switch
+the effect off in the same spot.
+
+The game supplies the direction of each positioned mono effect. Apple’s
+headphone renderer uses that angle to change the timing and tone at each
+ear. The effect works around you on a horizontal plane. It adds no height
+or head tracking. Music, reverb, stereo tracks and sounds without a game
+position keep their usual mix. See the [directional tests](docs/Validation.md#spatial-audio).
 
 ### Save states in Enhanced
 

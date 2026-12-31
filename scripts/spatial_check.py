@@ -1,0 +1,149 @@
+"""Exercise the built game's speaker table, DSP gains and host mixer without a device."""
+import math
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1] / ".build"
+
+GAME = r"""
+#include "satospkr.c"
+#include "sdspmix.c"
+SNDGS sndgs;
+extern "C" void pan(int speakers, int angle, AXVPB* voice) {
+    auto& caps = sndgs.opts.caps;
+    caps.speakers = speakers;
+    caps.speakerAz[1][0] = caps.speakerAz[2][0] = 0x4000;
+    caps.speakerAz[1][1] = caps.speakerAz[2][2] = 0xc000;
+    caps.speakerAz[2][1] = 0x8000;
+    SNDI_precalcaztospkrvol();
+    s16 gains[3]{};
+    SNDI_aztospkrvol(angle, gains);
+    SNDDRV_DSPMixerInit(speakers);
+    __MIXChannel[0].axvpb = voice;
+    SNDDRV_DSPMixerSetPan(voice, (u16*)gains);
+    SNDDRV_DSPMixerUpdate();
+    SNDDRV_DSPMixerUpdate();
+}
+"""
+
+HOST = r"""
+#include "audio.cpp"
+#include <cmath>
+#include <cassert>
+extern "C" bool EnhancedMissionEnabled() { return true; }
+extern "C" void pan(int, int, AXVPB*);
+int main() {
+    assert(!g_headphones.begin());
+    assert(EnhancedSpatialAudio(true));
+    for (int channels : {2, 3, 4}) {
+        for (int i = 0; i < 256; i++) {
+            AXVPB v{};
+            pan(channels == 4 ? 2 : channels, i << 8, &v);
+            v.pb.ve.currentVolume = 32768;
+            v.pb.src.ratioHi = 1;
+            v.pb.src.last_samples[2] = 16000;
+            std::memset(g_bus, 0, sizeof(g_bus));
+            EnhancedDirection(&v, uint16_t(i << 8), true);
+            auto& source = g_positions[0];
+            source.previous = {};
+            if (channels == 4) {
+                // Drain the previous impulse before sending a new one.
+                for (int n = 0; n < 3; ++n) {
+                    assert(g_headphones.begin());
+                    g_headphones.finish(g_bus[kMain]);
+                }
+                std::memset(g_bus, 0, sizeof(g_bus));
+                assert(g_headphones.begin());
+                // The AX decoder, envelope, ramps and reverb send still advance identically.
+                v.pb.mix.vAuxAL = 12000;
+                v.pb.mix.vDeltaAuxAL = 3;
+                AXPB control = v.pb;
+                MixVoice(control, nullptr);
+                mixer::Headphones::Bus aux;
+                std::memcpy(aux, g_bus[kAuxA], sizeof(aux));
+                std::memset(g_bus, 0, sizeof(g_bus));
+                MixVoice(v.pb, &source);
+                assert(!std::memcmp(&control, &v.pb, sizeof(control)));
+                assert(!std::memcmp(aux, g_bus[kAuxA], sizeof(aux)));
+                g_headphones.finish(g_bus[kMain]);
+            } else {
+                MixVoice(v.pb, nullptr);
+            }
+            mixer::downmix(g_bus[kMain][0], g_bus[kMain][1], g_bus[kMain][2], kFrameSamples);
+            s16 frames[kFrameSamples][2];
+            g_limiter.Reset();
+            g_limiter.Process(g_bus[kMain][0], g_bus[kMain][1], frames, kFrameSamples);
+            if (channels == 4) {
+                double energy[2]{};
+                int peak[2]{};
+                for (int j = 0; j < kFrameSamples; ++j) {
+                    for (int c = 0; c < 2; ++c) {
+                        double x = frames[j][c];
+                        energy[c] += x*x;
+                        if (std::abs(x) > std::abs(frames[peak[c]][c])) peak[c] = j;
+                    }
+                }
+                printf("4 %d %.0f %.0f %d %d", i, energy[0], energy[1], peak[0], peak[1]);
+                for (auto& f : frames) printf(" %d %d", f[0], f[1]);
+                puts("");
+            } else printf("%d %d %d %d\n", channels, i, frames[47][0], frames[47][1]);
+        }
+    }
+    assert(EnhancedSpatialAudio(false) && !g_headphones.begin());
+}
+"""
+
+
+def sweep(root):
+    src = root / "src"
+    platform = src / "platform"
+    game = src / "FrontlineDecompiled"
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        d = Path(tmp)
+        (d / "pan.cpp").write_text(GAME)
+        (d / "test.cpp").write_text("#include <initializer_list>\n" + HOST)
+        shared = ["clang++", "-O3", "-DFRONTLINE_NATIVE=1", "-idirafter", game / "include"]
+        subprocess.run(shared + ["-DBUILD_VERSION=0", "-DVERSION_GMFE69", "-Wno-everything",
+                       "-include", platform / "include/msl_compat.h", "-idirafter", root / "local/include",
+                       "-I", game / "src/ea/snd", "-c", d / "pan.cpp", "-o", d / "pan.o"], check=True)
+        subprocess.run(shared + ["-std=c++20", "-I", platform / "include", "-I", platform / "src",
+                       d / "test.cpp", platform / "src/audio_limiter.cpp", d / "pan.o",
+                       "-framework", "AudioToolbox", "-Wl,-dead_strip", "-o", d / "test"], check=True)
+        return subprocess.check_output([d / "test"], text=True)
+
+
+def check(root):
+    rows = {}
+    for row in sweep(root).splitlines():
+        mode, angle, *values = map(int, row.split())
+        rows[mode, angle] = tuple(values)
+    for mode in (2, 3):
+        front, right, back, left = (rows[mode, i] for i in (0, 64, 128, 192))
+        print(mode, "speakers, L/R peaks for front, right, back, left:", front, right, back, left)
+        assert right == left[::-1] and right[1] > 15000 and right[0] == 0
+        assert front[0] == front[1] > 0 and back[0] == back[1] > 0
+        for i in range(256):
+            assert rows[mode, i] == rows[mode, -i % 256][::-1]
+        if mode == 2:
+            assert all(rows[mode, i] == rows[mode, (128-i) % 256] for i in range(256))
+
+    for i in range(256):
+        l, r, *_ = rows[4, i]
+        assert min(l, r) > 0 and max(l, r) < 16000**2 * 6
+    for i in (0, 64, 128, 192):
+        l, r, pl, pr, *_ = rows[4, i]
+        print(f"{i * 360 / 256:g} degrees, R/L {10 * math.log10(r/l):.2f} dB, L-R delay {pl-pr} samples")
+    l, r, pl, pr, *_ = rows[4, 64]
+    assert r > 2*l and pl > pr
+    l, r, pl, pr, *_ = rows[4, 192]
+    assert l > 2*r and pr > pl
+    front, rear = (rows[4, i][4:] for i in (0, 128))
+    correlation = sum(a*b for a, b in zip(front, rear)) / math.sqrt(
+        sum(a*a for a in front) * sum(b*b for b in rear))
+    print(f"Front/rear correlation {correlation:.3f}")
+    assert abs(correlation) < 0.95
+
+
+if __name__ == "__main__":
+    check(ROOT)

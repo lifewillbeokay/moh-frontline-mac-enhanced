@@ -230,6 +230,8 @@ def run(args, path):
             FRONTLINE_OFFSCREEN_SIZE="2560x1600",
             FRONTLINE_RENDERER="modern" if args.renderer == "metal" else "gx",
         )
+        if args.spatial:
+            env.update(FE_SPATIAL="1", FRONTLINE_AUDIO_LOG="1")
         if args.cpu_particles:
             env["FRONTLINE_PARTICLES"] = "direct"
         if args.scene == "bunker":
@@ -264,6 +266,7 @@ def main():
     p.add_argument(
         "--read", type=Path, help="Analyze a previous log instead of launching"
     )
+    p.add_argument("--spatial", action="store_true", help="Exercise directional headphone rendering")
     p.add_argument("--states", action="store_true", help="Fill all six slots on D-Day")
     p.add_argument("--cpu-particles", action="store_true",
                    help="Use the original GX particle loop alongside Metal meshes")
@@ -275,6 +278,8 @@ def main():
     if args.scene == "parity" and args.renderer != "metal":
         p.error("Parity requires the Metal renderer")
     label = f"{args.scene}-{args.renderer}-{args.hz}" + ("-card" if args.save else "")
+    if args.spatial:
+        label += "-spatial"
     if args.states:
         label += "-states"
     if args.cpu_particles:
@@ -295,6 +300,11 @@ def main():
             used_gpu = "[particles] Metal instances=" in trace
             if used_gpu == args.cpu_particles:
                 raise ValueError("Unexpected particle path")
+        if args.spatial:
+            counts = re.findall(r"\[spatial\] (\d+) directional voices", trace)
+            if not any(map(int, counts)) or "[spatial] Render failed" in trace:
+                raise ValueError("Spatial mixer inactive or failed")
+            summary["max_spatial_voices"] = max(map(int, counts))
         if args.states:
             summary["snapshot_bytes"] = check_slots(trace)
     except (ValueError, OSError, subprocess.SubprocessError) as error:

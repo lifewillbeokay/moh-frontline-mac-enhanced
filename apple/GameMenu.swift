@@ -13,6 +13,7 @@ enum Profile {
     static let meshKey = "metalMeshes"
     static let filterKey = "anisotropy"
     static let aaKey = "multisampling"
+    static let spatialKey = "spatialHeadphones"
     static let fpsKey = "showFrameRate"
 
     static var installedDisc: String? {
@@ -52,6 +53,7 @@ enum Profile {
             StickPreferences.apply()
             updateLook()
             let defaults = UserDefaults.standard
+            _ = EnhancedSpatialAudio(defaults.bool(forKey: spatialKey))
             EnhancedControls(defaults.object(forKey: previewKey) as? Bool ?? true,
                              defaults.bool(forKey: holdKey))
         }
@@ -104,6 +106,7 @@ final class GameMenu: ObservableObject {
         case keys = "Keyboard & Mouse"
         case pad = "Controller"
         case display = "Display"
+        case audio = "Audio"
     }
     @Published var ready = false
     @Published private(set) var visible = false
@@ -196,7 +199,9 @@ private struct SettingsPanel: View {
                 }
                 .padding(.horizontal, 18).padding(.top, 14)
                 Picker("Settings", selection: $menu.page) {
-                    ForEach(GameMenu.Page.allCases, id: \.self) { page in Text(page.rawValue).tag(page) }
+                    ForEach(GameMenu.Page.allCases.filter { !Profile.classic || $0 != .audio }, id: \.self) {
+                        Text($0.rawValue).tag($0)
+                    }
                 }
                 .pickerStyle(.segmented).labelsHidden().controlSize(.large)
                 .padding(.horizontal, 20).padding(.vertical, 13)
@@ -207,6 +212,8 @@ private struct SettingsPanel: View {
                         KeyboardOptions()
                     case .pad:
                         PadBindingsView()
+                    case .audio:
+                        AudioOptions()
                     case .display:
                         Form {
                             DisplayOptions(pending: $pending)
@@ -266,6 +273,32 @@ private struct SettingsPanel: View {
         // Preserve command-line disc and memory card overrides across restart.
         _ = execv(path, CommandLine.unsafeArgv)
         restartFailed = true
+    }
+}
+
+private struct AudioOptions: View {
+    @AppStorage(Profile.spatialKey) private var spatial = false
+    @State private var unavailable = false
+
+    var body: some View {
+        Form {
+            Section("Headphones") {
+                Toggle("Spatial audio", isOn: Binding(
+                    get: { spatial && !unavailable },
+                    set: { enabled in
+                        unavailable = !EnhancedSpatialAudio(enabled)
+                        spatial = enabled && !unavailable
+                    }
+                ))
+                Text("Use stereo headphones to hear where footsteps, gunfire and impacts come from. For best results, choose Stereo in the game’s audio options.")
+                    .foregroundStyle(.secondary)
+                if unavailable {
+                    Text("Spatial audio is unavailable. The original mix is playing.")
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+        .onAppear { unavailable = spatial && !EnhancedSpatialActive() }
     }
 }
 
