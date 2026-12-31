@@ -381,6 +381,7 @@ temporary cards and offscreen Metal. They do not play through the speakers.
 ```sh
 python3 tests/test_spatial.py
 python3 scripts/spatial_check.py
+python3 scripts/gunfire_check.py
 python3 scripts/state_check.py --spatial 6_2 1_1
 python3 scripts/benchmark.py --scene bunker
 python3 scripts/benchmark.py --scene bunker --spatial
@@ -398,6 +399,22 @@ earlier (about 0.72–0.75 ms at 32 kHz). The nearer ear received 13–14 dB
 more energy. Front and rear waveforms differed, with a normalized correlation
 of 0.613 on this Mac. These numbers describe the signal. How reliably a
 listener can locate it still depends on the headphones and listener.
+
+The gunfire check starts stage `1_4` with an empty temporary card. It fires
+a soldier’s Kar98 from eight virtual muzzle positions around the listener,
+then checks an off-center player weapon and the original Mono mode. At the
+driver, only the eight soldier reports should be positioned with spatial
+audio on. With it off, all ten should stay centered. The two runs compare
+600 game updates, initial bullet velocities, ammo, event distances and voice
+volumes. This checks the weapon and sound bank path that an impulse sweep
+alone misses.
+
+The original weapon event supplies a bearing for thrown weapons and tank
+guns but leaves regular soldier gunfire centered. Enhanced fills only the
+report angle at firing time. Supplying the range too silenced the Kar98 in
+a dockyard test at roughly 69 game units. A shot directly ahead uses one
+unit of azimuth (about 0.0055°), since the driver treats zero angle at zero
+distance as a local sound.
 
 The sweep also checks each voice’s AX state and reverb send against the
 unmodified routing at every angle. The separate stress test runs 1,200

@@ -2,6 +2,24 @@
 
 
 def integrate_spatial(edit, files, root):
+    weapon = "FrontlineDecompiled/src/game/weapon.cpp"
+    edit(weapon, "void CWeapon::FireBullet() {",
+         'extern "C" bool EnhancedSpatialActive();\nvoid CWeapon::FireBullet() {')
+    # Event 1 uses slot 3 for the report. The original projectile path
+    # leaves it centered. Supplying the range as well can silence the gun.
+    edit(
+        weapon,
+        "            sound[6] = SoundDistance(pos);\n        }",
+        """            sound[6] = SoundDistance(pos);
+        } else if (EnhancedSpatialActive() && !g_bInMultiplayerMode &&
+                   m_pHolder->AsSoldierObject() && g_Shell.GetSoundModeValue() != SOUNDMODE_MONO) {
+            if (auto* listener = g_scene.GetPlayer(0)) {
+                const u16 bearing = GetAzimuth(m_aimOrigin, listener);
+                // Zero angle and zero distance mean unpositioned in the driver.
+                sound[3] = bearing ? bearing : 1;
+            }
+        }""",
+    )
     driver = "FrontlineDecompiled/src/ea/snd/snddrv.c"
     audio = "platform/src/audio.cpp"
     files["platform/src/Spatial.hpp"] = (root / "apple/Spatial.hpp").read_text()

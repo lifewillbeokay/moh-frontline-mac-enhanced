@@ -126,6 +126,11 @@ between launches. Use **Stereo** in the original game’s audio options.
 For comparison, try turning around near a stationary enemy, then switch
 the effect off in the same spot.
 
+In single-player, you hear soldiers’ gunshots from the direction of the
+muzzle when each shot is fired. Your own weapon stays centered. A bullet
+passing you or hitting a wall can sound like it comes from a different
+direction.
+
 The game supplies the direction of each positioned mono effect. Apple’s
 headphone renderer uses that angle to change the timing and tone at each
 ear. The effect works around you on a horizontal plane. It adds no height
