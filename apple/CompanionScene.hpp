@@ -41,12 +41,12 @@ static bool solid(int id, int actor) {
 }
 
 template<class Shape>
-static bool obstructed(CScene& scene, const IVolume& world, const Shape& shape) {
+static bool obstructed(CScene& scene, const IVolume& world, const Shape& shape, int actor = 5) {
     CCollision hit;
     if (world.TestCollision(shape, hit, false) != CLSN_NONE) return true;
     for (auto* prop = scene.m_pFirstStatic; prop; prop = prop->m_pNextStatic) {
         const int id = prop->GetCollisionId();
-        if (!solid(id, 5) && !solid(id, 1)) continue;
+        if (!solid(id, actor) && !solid(id, 1)) continue;
         const auto* volume = prop->GetWorldBoundingVolume((ISceneNode::EVolumeType)0);
         if (volume && volume->TestCollision(shape, hit, false) != CLSN_NONE) return true;
     }
@@ -66,30 +66,43 @@ static bool separated(CScene& scene, CPlayerObject& player, CSoldierObject& ally
     return false;
 }
 
-// Sample the whole route at most 20 cm apart, including the landing. The
-// slightly enlarged body overlaps between samples. Stay on level ground.
-static bool clear(CScene& scene, CSoldierObject& s, XY start, XY end) {
+// Sample the whole route at most 20 cm apart, including the landing.
+// The slightly enlarged body overlaps between samples.
+enum class Terrain { Level, RailRamp };
+
+static bool clear(CScene& scene, CSoldierObject& s, XY start, XY end, Terrain terrain = Terrain::Level) {
     const auto* world = scene.m_world->GetWorldBoundingVolume((ISceneNode::EVolumeType)0);
     if (!world) return false;
     const float z = s.m_tm.m[3][2];
+    const int actor = s.GetCollisionId();
+    if (actor < 0 || actor >= 29) return false;
+    const bool ramp = terrain == Terrain::RailRamp;
+    float feet = z;
     const XY delta = end - start;
     const int count = 1 + int(5 * std::sqrt(delta.squared()));
     for (int i = 1; i <= count; ++i) {
         const XY q = start + delta * (float(i) / count);
         CCollision floor;
         floor.m_flags |= CLSN_FLAG_NEAREST;
-        CVolFiber down(CVector3(q.x, q.y, z + .13f), CVector3(q.x, q.y, z - .17f));
+        CVolFiber down(CVector3(q.x, q.y, z + (ramp ? .30f : .13f)), CVector3(q.x, q.y, z - .17f));
         if (world->TestCollision(down, floor, true) != CLSN_TOUCHING ||
-            !floor.m_pContacts || std::fabs(floor.m_pContacts->m_normal.z) < .90f)
+            !floor.m_pContacts || std::fabs(floor.m_pContacts->m_normal.z) < (ramp ? .65f : .90f))
             return false;
 
+        if (ramp) {
+            // DetectGround keeps the root .04 above the floor. Follow
+            // the short incline beside the track, rejecting sudden ledges.
+            float next = floor.m_pContacts->m_point.z + .04f;
+            if (std::fabs(next - feet) > .22f) return false;
+            feet = next;
+        }
         CVolCapsule body;
         body.m_radius = .30f;
-        body.m_line.SetSE(CVector3(q.x, q.y, z + .48f), CVector3(q.x, q.y, z + 1.42f));
-        if (obstructed(scene, *world, body)) return false;
+        body.m_line.SetSE(CVector3(q.x, q.y, feet + .48f), CVector3(q.x, q.y, feet + 1.42f));
+        if (obstructed(scene, *world, body, actor)) return false;
         CCollision hit;
         for (auto* a = scene.m_pFirstAnim; a; a = a->m_pNextAnim) {
-            if (a == &s || !solid(a->GetCollisionId(), 5)) continue;
+            if (a == &s || !solid(a->GetCollisionId(), actor)) continue;
             auto* volume = a->GetWorldBoundingVolume((ISceneNode::EVolumeType)1);
             if (volume && volume->TestCollision(body, hit, false) != CLSN_NONE) return false;
         }
