@@ -194,6 +194,38 @@ mouse directions and some action bits. The Mac overlay moves the synthetic
 mouse commands to a separate range so `@FORWARD` reaches the movement path.
 This change affects the replay driver only.
 
+## Mortar collision
+
+In stage 2-1, the mortar operator can be visible in the Springfield scope
+while the equipment's solid collision box still covers his shoulder.
+Enhanced checks player projectiles against the static mortar's triangles
+after the box registers a hit. A gap removes just that candidate. A surface
+hit updates the contact point, normal and time before the game selects
+the first object along the shot. Triangles are solid on both sides, even
+where a material uses texture transparency.
+
+The check uses the current prop transform and the bullet's actual travel
+during the update. It runs only in the Enhanced campaign. It skips throws,
+AI fire, animated props and other script classes. Unsupported mesh layouts
+keep the original collision. There is no geometry cache to invalidate
+after loading a save.
+
+Run `python3 -m unittest discover -s tests -p test_mortar.py -v` for
+synthetic tests of both index widths, strips, separate triangles, two-sided
+hits, gaps, finite travel, rotated props, malformed lists and profile gates.
+
+For an in-game check, approach the occupied mortar in stage 2-1. Use the
+Springfield at full zoom from the village and aim at the operator's exposed
+upper back. Repeat with the crosshair on the tube and base. The operator
+should be vulnerable in gaps and protected by the equipment. Spread can
+still change the point of impact. Classic should keep the box on every shot.
+
+A private fixed-step comparison restored the same scene before each of
+nine firing times. All nine initial projectile directions matched between
+builds. The original box stopped seven shots. Two hit the operator. With
+triangle testing, all nine hit him. Three additional shots aimed at the
+equipment still struck it. This sample describes one position and pose.
+
 ## Enemy fire and filtering
 
 Build both apps first. The first command links a temporary test module

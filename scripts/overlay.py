@@ -14,6 +14,7 @@ from interaction import integrate_interaction
 from spatial import integrate_spatial
 from states import integrate_states
 from mission import integrate_mission
+from mortar import integrate_mortar
 from particles import integrate_particles
 from rumble import integrate_rumble
 from performance import integrate_performance
@@ -312,6 +313,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     integrate_enhancements(edit, files, ROOT)
     integrate_interaction(edit, files, ROOT)
     integrate_mission(edit, files, ROOT)
+    integrate_mortar(edit, files, ROOT)
     integrate_states(edit, files, ROOT)
     integrate_audio(edit, files, ROOT)
     integrate_spatial(edit, files, ROOT)
