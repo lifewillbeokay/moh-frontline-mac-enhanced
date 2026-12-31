@@ -455,11 +455,18 @@ before the stereo pan loses its front/back information. The game keeps
 control of voice allocation, sample positions, envelope ramps, distance,
 auxiliary sends and timing. The original Mono setting bypasses the effect.
 
-For single-player effects with a world position, Enhanced computes the
-elevation above or below the camera using the vertical offset and horizontal
-distance. Crouching moves the listener. Aiming up or down leaves the horizon
-level. The sound bank carries the angle separately for each event and voice,
-including delayed starts and updates. The game’s distance field stays intact.
+Each single-player sound with a world position stores a copy of that
+position. A scheduled sound can update it as its owner moves. A gunshot
+keeps its firing point. The bank uses a 16-bit index in existing padding
+for delayed starts. If all 256 entries are busy, new sources fall back
+to their original pan. Each playing voice keeps its own copy and checks
+the voice handle before applying it to a channel.
+
+Once per frame, [the sound driver](../apple/BankPosition.hpp) projects
+each position onto the camera's right, forward and up axes. This includes
+movement, crouch, yaw and pitch. Looking up at the sky puts a level
+source below you. Only the dry headphone direction changes. The speaker
+mix and the game's distance values stay intact.
 
 The host reserves a separate input for each AX and software slot. At each 5 ms block
 it updates that input if the bearing or height has changed. This keeps
@@ -489,6 +496,7 @@ temporary cards and offscreen Metal. They do not play through the speakers.
 python3 tests/test_spatial.py
 python3 scripts/spatial_check.py
 python3 scripts/gunfire_check.py
+python3 scripts/camera_check.py
 python3 scripts/dialogue_check.py
 python3 scripts/state_check.py --spatial 6_2 1_1
 python3 scripts/benchmark.py --scene bunker
@@ -538,11 +546,25 @@ volumes. This checks the weapon and sound bank path that an impulse sweep
 alone misses.
 
 The original weapon event supplies a bearing for thrown weapons and tank
-guns but leaves regular soldier gunfire centered. Enhanced fills only the
-report angles at firing time. Supplying the range too silenced the Kar98 in
+guns but leaves regular soldier gunfire centered. Enhanced supplies the
+initial bearing and tracks the firing point throughout playback.
+Supplying the range too silenced the Kar98 in
 a dockyard test at roughly 69 game units. A shot directly ahead uses one
 unit of azimuth (about 0.0055°), since the driver treats zero angle at zero
 distance as a local sound.
+
+The camera check turns the player 90° right during three simultaneous
+sounds in stage 1-4. It checks the rifle from straight ahead to 90° left,
+a wall impact from 45° left to 135° left, and a software dialogue cue
+from 90° right to straight ahead. Each sweep must keep its voice handle.
+The return turn and upward tilt check an already-playing shot and a new
+one from the same position. The test compares 500 player updates with
+spatial audio on and off.
+
+In an isolated rifle test, the fading shot was 0.11 dB louder on the
+left after the turn with the old mixer. With camera tracking it was
+3.75 dB louder on the left. These figures measure the direct headphone
+output over the same game updates. They exclude reverb and other voices.
 
 The sweep also checks each voice’s AX state and reverb send against the
 unmodified routing at every angle. The separate stress test runs 1,200
