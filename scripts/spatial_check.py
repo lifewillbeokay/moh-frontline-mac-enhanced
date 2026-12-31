@@ -45,8 +45,6 @@ int main() {
             v.pb.src.last_samples[2] = 16000;
             std::memset(g_bus, 0, sizeof(g_bus));
             EnhancedDirection(&v, uint16_t(i << 8), true);
-            auto& source = g_positions[0];
-            source.previous = {};
             if (channels == 4) {
                 // Drain the previous impulse before sending a new one.
                 for (int n = 0; n < 3; ++n) {
@@ -59,16 +57,16 @@ int main() {
                 v.pb.mix.vAuxAL = 12000;
                 v.pb.mix.vDeltaAuxAL = 3;
                 AXPB control = v.pb;
-                MixVoice(control, nullptr);
+                MixVoice(control, -1);
                 mixer::Headphones::Bus aux;
                 std::memcpy(aux, g_bus[kAuxA], sizeof(aux));
                 std::memset(g_bus, 0, sizeof(g_bus));
-                MixVoice(v.pb, &source);
+                MixVoice(v.pb, 0);
                 assert(!std::memcmp(&control, &v.pb, sizeof(control)));
                 assert(!std::memcmp(aux, g_bus[kAuxA], sizeof(aux)));
                 g_headphones.finish(g_bus[kMain]);
             } else {
-                MixVoice(v.pb, nullptr);
+                MixVoice(v.pb, -1);
             }
             mixer::downmix(g_bus[kMain][0], g_bus[kMain][1], g_bus[kMain][2], kFrameSamples);
             s16 frames[kFrameSamples][2];

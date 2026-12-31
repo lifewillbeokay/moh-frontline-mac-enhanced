@@ -371,9 +371,9 @@ distance. Crouching moves the listener. Aiming up or down leaves the horizon
 level. The sound bank carries the angle separately for each event and voice,
 including delayed starts and updates. The game’s distance field stays intact.
 
-The host blends each direct signal across adjacent virtual speakers. There
-are 16 around the horizon, 16 each at +45° and −45°, and one at each pole.
-Angle changes crossfade over one 5 ms block. Apple’s Spatial Mixer
+The host reserves a separate input for each AX slot. At each 5 ms block
+it updates that input if the bearing or height has changed. This keeps
+each voice's filter history independent as sources move. Apple’s Spatial Mixer
 uses the high-quality HRTF algorithm, with its own distance attenuation
 and reverb disabled. The original stereo limiter still runs on the sum.
 
@@ -411,7 +411,7 @@ listener can locate it still depends on the headphones and listener.
 The headphone test compares identical impulses above, level and below at
 eight bearings. It also checks the two poles and a shallow angle from the
 dockyard. On this M1, the +45° and −45° signals had correlations of 0.55
-to 0.89. At a bearing of 43°, a source 6.85° up had a correlation of 0.989
+to 0.89. At a bearing of 43°, a source 6.85° up had a correlation of 0.956
 with the level signal. This is a much smaller difference.
 
 The gunfire check starts stage `1_4` with an empty temporary card. It fires
@@ -434,10 +434,19 @@ distance as a local sound.
 The sweep also checks each voice’s AX state and reverb send against the
 unmodified routing at every angle. The separate stress test runs 1,200
 blocks with 48 moving voices, resets a pending impulse and simulates an
-Audio Unit failure. On this M1, the spatial stage took 0.120 ms at p99
-and 0.178 ms at worst in a quiet run. Under load it took 0.786 ms at p99
-and reached 16.8 ms, exceeding the 5 ms budget. This test excludes
+Audio Unit failure and a rejected direction change. In one run on this M1,
+the spatial stage took 0.309 ms at p99 and 0.409 ms at worst. This excludes
 decoding, reverb, limiting and device output.
+
+In a separate local comparison we rendered an impulse at each of 16
+bearings 11.25° apart from the old speaker positions, at elevations of
+0°, ±22.5°, ±67.5° and +7°. We also tried the 16 aligned bearings at
++22.5°. Across these 112 points, the mean absolute error in the right/left
+energy ratio against a direct Apple HRTF render fell from 1.70 dB to
+0.0075 dB. The maximum fell from 4.77 dB to 0.027 dB. The largest error
+in the separation between ear peaks fell from 12 samples to zero. The
+16 aligned bearings at zero height were controls, within 0.02 dB in
+both runs. These are renderer comparisons, not human localization scores.
 
 The fixed-step comparison starts the bunker and Seaside directly with the
 same seed. It saves at update 180, walks, turns and requests fire, then
