@@ -36,18 +36,23 @@ def integrate_fire(files: Sources) -> None:
     files.edit(sound, "rangeScale, event[1] == 1, parms.m_looped);",
                 "rangeScale, event[1] == 1, parms.m_looped, fire ? parms.m_volume : 0);")
 
-    # Use the level's own cylinder dimensions, read once while the owner is
-    # alive. Never write the shape or expand the gameplay proximity masks.
+    # Resolve once on first update, including a restored loop with no cached
+    # bounds. Match a live trigger before reading the scheduled owner.
     files.before(GAME + "proxtrig.cpp", "static int g_PopUpMsgTimer;", '#include "FireFade.hpp"\n')
     files.edit(GAME + "proxtrig.cpp", "static inline bool IsLadder(const TriggerData* data) {",
-                """void SetFireBounds(FireFade& fire, const TriggerObject_struct* trigger) {
-    if (!trigger || !trigger->m_data) return;
-    const auto* data = Data(trigger);
-    if (data->m_shape != TRIGGER_CYLINDER || !data->m_playerLeave ||
-        data->m_playerLeave[0] != 1 || data->m_playerLeave[1] != 67) return;
-    fire.radius = Fixed(data->m_size0);
-    fire.top = Fixed(data->m_size1);
-    fire.bottom = Fixed(data->m_size2);
+                """void SetFireBounds(FireFade& fire, const BSObject* owner) {
+    fire.radius = -1; // no cylinder, use the timed release
+    for (int i = 0; i < g_pNumTriggers; ++i) {
+        const auto& trigger = g_pTriggerObjects[i];
+        if (!trigger.m_object || trigger.m_object != owner) continue;
+        if (owner->m_uniqueID != fire.ownerID || !trigger.m_data) return;
+        const auto* data = Data(&trigger);
+        if (data->m_shape != TRIGGER_CYLINDER || !FireFade::stopsOnExit(data->m_playerLeave)) return;
+        fire.radius = Fixed(data->m_size0);
+        fire.top = Fixed(data->m_size1);
+        fire.bottom = Fixed(data->m_size2);
+        return;
+    }
 }
 
 static inline bool IsLadder(const TriggerData* data) {""")
@@ -83,16 +88,20 @@ void SoundSchedule::Update(int frames) {""")
     }""")
     files.edit(schedule, "    rec->m_type = type;", """    rec->fire = {};
     if (fireVolume) {
-        extern void SetFireBounds(FireFade&, const TriggerObject_struct*);
         rec->fire.peak = fireVolume;
         rec->fire.ownerID = obj->m_uniqueID;
-        SetFireBounds(rec->fire, obj->m_trigger);
     }
     rec->m_type = type;""")
-    # Update the source before the spatial layer sends its elevation and
-    # direction to the mixer. Only the scripted volume word changes.
-    files.after(schedule, "            float dz = listener.z - rec->m_position.z;", """
-            if (rec->fire.peak) rec->m_data[9] = rec->fire.advance(frames, dx, dy, dz);""")
+    files.edit(schedule,
+               "            rec->m_data[rec->m_volumeIndex] = (int)(256.0f * (rec->m_volumeScale * Length(dx, dy, dz)));",
+               """            const float distance = Length(dx, dy, dz);
+            auto& fire = rec->fire;
+            if (fire.peak) {
+                extern void SetFireBounds(FireFade&, const BSObject*);
+                if (fire.radius == 0) SetFireBounds(fire, rec->m_object);
+                rec->m_data[9] = fire.advance(frames, dx, dy, dz);
+            }
+            rec->m_data[rec->m_volumeIndex] = (int)(256.f * fire.mixerDistance(distance, rec->m_volumeScale));""")
     files.before(schedule, "        } else if (AEMS_UpdateEvent(rec->m_data, rec->m_handle, rec->origin()) < 0) {",
                   """        } else if (rec->fire.finished()) {
             AEMS_EndEvent(rec->m_data, rec->m_handle);

@@ -970,14 +970,27 @@ loop when the script is armed. Leaving sends 67 and ends the voice, even
 when the flames are still visible. Moving the trigger itself could change
 when the game draws random numbers.
 
+Stage 3-1 sends two messages on entry (52, 66) and two on exit (51,
+67). Enhanced recognizes 67 anywhere in the exit list. The game sends
+all messages in the original order. The trigger stays the same size.
+When a playing fire has no saved bounds, its first audio update looks
+up the cylinder by matching the live script owner and its ID.
+
 In Enhanced single-player, fixed-position fire loops fade in over 12 game
-updates after the original start. When leaving a cylinder with a dedicated
-stop message, the [envelope](../apple/FireFade.hpp) reaches half gain
-1.5 world units beyond its edge and silence at three. The game continues
-to apply distance loss, effects volume, azimuth and elevation. The ramp
-limits sudden changes, including vertical exits. Returning during the fade
-keeps the voice and its playback position. After silence, the next start
-still needs the original enter message. The spatial setting is independent.
+updates after the original start. Outside the cylinder the [envelope](../apple/FireFade.hpp)
+reaches half gain at 1.5 world units and silence at three. Returning
+during the fade keeps the voice and its playback position. Vertical exits
+and scripted stops inside the cylinder use a short timed release. After
+silence, the next start still needs the original enter message.
+
+The stage 3-1 fire has a 10-unit radius. The game multiplies distance by
+the sound’s range scale, which is 10 for this fire. Its bank gain reached
+zero at about 8.9 world units, before the exit message. For fires whose
+release extends past 85 scaled units, Enhanced keeps the original curve
+through 50 and then gradually limits the distance sent to the bank to
+below 85. For this fire the first five world units keep the same gain.
+The actual source position still drives direction and occlusion.
+Shorter ranges retain the original distance curve.
 
 The [overlay](../scripts/fire.py) checks the sound table key (446, 57)
 and the loop script together. Attached sounds, scripted completion events,
@@ -991,16 +1004,18 @@ After building, run these from the repository root.
 python3 tests/test_fire.py
 python3 scripts/fire_check.py --stage 1_3
 python3 scripts/fire_check.py --stage 1_4
-python3 scripts/fire_check.py --timing --stage 1_4
+python3 scripts/fire_check.py --stage 3_1
+python3 scripts/fire_check.py --timing --stage 3_1
 ```
 
 The private test module boots each stage with a disposable card and
 activates a real fire script. A virtual listener crosses the actual
-cylinder. The test moves the source relative to the player for the sound
-calculations, leaving the level objects in place. It checks the original
-abrupt stop, a partial departure, re-entry and a slow exit through the
-whole fade. It reads the scheduled sound and EA bank gain. The player
-moves, turns and requests fire. Only the 1_3 run registered a player shot.
+cylinder. The probe dispatches the level’s own entry and exit lists and
+moves the source relative to the player only for the sound calculations.
+It checks the original abrupt stop, a partial departure, re-entry and a
+slow exit through the whole fade. It reads the scheduled sound and EA
+bank gain between the former cutoff and the stage 3-1 boundary.
+The player moves, turns and requests fire during each run.
 
 The fixed-step tests compare position, health, weapon, ammo totals,
 soldier counts, objective flags and all six EA random-state words across
@@ -1018,5 +1033,21 @@ build (5d74e31) with the change during seconds 12–45 gave these results.
 | Before | 59.879 | 1,977 / 1,977 | 4 | 18.022 ms | 50.964 ms |
 | Fire fade | 59.879 | 1,977 / 1,977 | 4 | 16.793 ms | 35.436 ms |
 
-This comparison measures one route. Timing varies by run. Listening at the
-actual trucks and checking other missions still require playtesting.
+On stage 3-1 the fixed-step probe measured bank gain of 5,070 at nine
+units, 4,558 at 9.9, 2,054 at 11.5 and zero at 13. In a separate local
+restore, a fire already playing with no cached bounds recovered its
+10-unit radius on the next update and kept the same voice through exit.
+
+Using the same timing settings on stage 3-1 gave the following results.
+The control switches off the Enhanced fire treatment. All three runs
+advanced 1,977 ticks over 1,977 retraces. The first run with the fix
+combined two updates once. The repeat had no combined updates.
+
+| Stage 3-1 | Distinct fps | Repeats | p99 gap | Longest gap |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 59.939 | 2 | 16.999 ms | 33.375 ms |
+| Fire fade | 59.909 | 3 | 17.137 ms | 33.335 ms |
+| Fire fade repeat | 59.909 | 3 | 17.027 ms | 34.572 ms |
+
+These measurements cover synthetic routes with offscreen rendering.
+Listening in-game and checking visible frame pacing still require playtesting.
