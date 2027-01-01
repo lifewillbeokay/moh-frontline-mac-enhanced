@@ -57,6 +57,13 @@ struct MSHDisplayList {
 struct Chunk { MSHDisplayList* m_list; };
 struct Mesh { Chunk* m_chunks; int m_numChunks; };
 struct Model { Mesh* m_pData; };
+struct CStaticObjectFactory {
+    static inline Model* fallen = nullptr;
+    static Model* GetStaticMesh(int crc, int index) {
+        assert(crc == 0x1943150F && index == -1);
+        return fallen;
+    }
+};
 struct Class { const char* m_name; };
 struct Script { Class* m_class; };
 struct CStaticObject : Node {
@@ -145,6 +152,19 @@ int main() {
     put(positions, std::numeric_limits<float>::infinity()); unchanged(); put(positions,0);
     assert(!keep(cl,b,1));
 
+    // Sharing a script is insufficient. Only the fallen mesh qualifies.
+    cls.m_name="BasicNeutralObject"; unchanged();
+    CStaticObjectFactory::fallen=&model;
+    assert(!keep(cl,b,1));
+    enhanced=false; unchanged(); enhanced=true;
+    g_bInMultiplayerMode=true; unchanged(); g_bInMultiplayerMode=false;
+    prop.visible=false; unchanged(); prop.visible=true;
+    prop.moving=true; unchanged(); prop.moving=false;
+    prop.m_pathState=CStaticObject::PATH_PAUSED; unchanged();
+    prop.m_pathState=CStaticObject::PATH_NONE;
+    part.m_size--; unchanged(); part.m_size++;
+    cls.m_name="M2_3_Chandelier"; unchanged();
+
     // Only the visible, parked Kübelwagen opts into the same surface test.
     for (const char* name : {"Kubelwagen", "KubelwagenIdle2", "TruckDestroy_3_2"}) {
         cls.m_name=name;
@@ -182,18 +202,21 @@ int main() {
         put(p, i%3==1); put(p+4, i%3==2); put(p+8, i<3 ? 3 : 1);
     }
     auto identity=[](Vec p){return p;};
+    auto trace = [&](Hit& hit, auto transform) {
+        return triangles(wide,sizeof(wide),0,verts,259,transform,
+                         [&](Vec a, Vec b, Vec c) { hit.test({0,0,4},a,b,c); });
+    };
     Hit h;
-    assert(trace(h,{0,0,4},wide,sizeof(wide),0,verts,259,identity));
+    assert(trace(h,identity));
     assert(h.fraction==.25);
     Hit gap;
     put(verts+256*12,2);
     put(verts+257*12,3);
     put(verts+258*12,2);
-    assert(trace(gap,{0,0,4},wide,sizeof(wide),0,verts,259,
-                 [](Vec p){return p-Vec{1.5,.1,0};}));
+    assert(trace(gap,[](Vec p){return p-Vec{1.5,.1,0};}));
     assert(gap.fraction>1);
     wide[0x33]=5;
-    assert(!trace(h,{0,0,4},wide,sizeof(wide),0,verts,259,identity));
+    assert(!trace(h,identity));
 }
 """
 
@@ -203,6 +226,6 @@ class PropCollisionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "game").mkdir()
-            for header in ("SClsnContact", "projectilebullet", "staticmesh"):
+            for header in ("SClsnContact", "projectilebullet", "staticmesh", "staticobjfactory"):
                 (root / "game" / f"{header}.h").touch()
             check_cpp(CHECK, "-I", root)

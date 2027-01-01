@@ -479,6 +479,31 @@ mouse directions and some action bits. The Mac overlay moves the synthetic
 mouse commands to a separate range so `@FORWARD` reaches the movement path.
 This change affects the replay driver only.
 
+## Fallen chandelier
+
+In stage 2-3, the fallen chandelier has a box around the entire fixture.
+Enhanced still uses that box to find possible collisions. For the visible,
+stationary wreckage it checks player bullets against the model and uses
+the game's triangle collision routine for the player's capsule. The
+closest surface supplies the bullet impact. Movement keeps up to three
+distinct contact directions so the player can slide along one arm and
+stop where several arms meet. Incomplete geometry keeps the box.
+
+Run `python3 scripts/chandelier_check.py` after building. A temporary
+module loads the stage on a disposable card and uses its fallen chandelier
+model with a synthetic box. It tests a gap and a solid part for both
+bullets and walking, including both orders of the player and prop.
+Classic must block both sites. Enhanced must clear the gap and retain
+one outward contact at the solid site. A separate corner check requires
+multiple contact directions when the capsule touches two arms at once.
+The contact search must agree with the final movement test.
+
+For a manual check, let the chandelier fall. Fire through an opening
+at the wall behind it, then shoot the frame. Walk toward a clear corner
+and then into the frame. The player should reach the metal before
+stopping or sliding along it. Hanging chandeliers, soldiers, enemy fire,
+thrown weapons and multiplayer keep their original collision rules.
+
 ## Parked Kübelwagen
 
 In stage 3-1, the original collision box covers the entire passenger

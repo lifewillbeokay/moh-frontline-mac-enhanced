@@ -1,4 +1,4 @@
-// A second test for player bullets that already touched a supported prop's box.
+// Surface tests for player contacts inside selected static props' boxes.
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -47,9 +47,9 @@ inline float coordinate(const uint8_t* p) {
 // InitDisplayList leaves positions and indices in GX byte order. Each
 // vertex has four indices (position, normal, colour and texture). Reject
 // unsupported or incomplete lists so the caller keeps the original hit.
-template <class Transform>
-bool trace(Hit& hit, Vec dir, const uint8_t* list, unsigned bytes, unsigned flags,
-           const uint8_t* positions, unsigned count, Transform relative) {
+template <class Transform, class Visit>
+bool triangles(const uint8_t* list, unsigned bytes, unsigned flags, const uint8_t* positions,
+               unsigned count, Transform relative, Visit visit) {
     if (!list || !positions || !count || bytes < 0x34) return false;
     const bool strip = flags & 4;
     const unsigned stride = (flags & 1) ? 4 : 8;
@@ -65,7 +65,7 @@ bool trace(Hit& hit, Vec dir, const uint8_t* list, unsigned bytes, unsigned flag
         auto* pos = positions + 12 * index;
         Vec c = relative(Vec{coordinate(pos), coordinate(pos + 4), coordinate(pos + 8)});
         if (!std::isfinite(c.dot(c))) return false;
-        if (i >= 2 && (strip || i % 3 == 2)) hit.test(dir, a, b, c);
+        if (i >= 2 && (strip || i % 3 == 2)) visit(a, b, c);
         a = b;
         b = c;
     }
