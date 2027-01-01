@@ -1,7 +1,8 @@
 # Frontline Enhanced
 
 Play *Medal of Honor: Frontline* on an Apple silicon Mac with widescreen
-support, higher resolutions and a **60 FPS target** in the campaign.
+support, a **60 FPS target** in the campaign and free-for-all matches
+against up to **three bots** on all eight multiplayer maps.
 
 This unofficial, experimental port builds on [chocoguy’s Frontline: Rewritten](https://github.com/chocoguy/FrontlineRewritten).
 It uses **Classic** gameplay to keep the original weapons, enemy behavior
@@ -9,10 +10,13 @@ and mission timing. You build the app locally from your own **US GameCube
 disc image**. The source tree contains no game data or ready-to-play app.
 This project is not endorsed by or affiliated with EA or its licensors.
 
-[Quick start](#build-and-play) · [First game](#first-game) · [Controls](#controls) · [Settings](#settings) · [Test results](#current-status) · [Report a problem](#report-a-problem) · [Credits](#credits-and-license)
+[Quick start](#build-and-play) · [Multiplayer](#multiplayer) · [First game](#first-game) · [Controls](#controls) · [Settings](#settings) · [Test results](#current-status) · [Report a problem](#report-a-problem) · [Credits](#credits-and-license)
 
 ## What Enhanced adds over Classic
 
+- **[Multiplayer bots](#multiplayer).** Select a map, weapon set and
+  opponents. Give each bot its own character and difficulty. Choose
+  **Local Multiplayer** for the original split-screen lobby.
 - **[Widescreen and higher resolution](#widescreen).** See more of Omaha Beach
   on either side. Choose up to **4× internal resolution**, 4× MSAA and
   16× anisotropic filtering.
@@ -54,9 +58,9 @@ This project is not endorsed by or affiliated with EA or its licensors.
   on the shooter’s side so it can hit the cover. The game’s original rules
   still determine which materials a bullet can penetrate.
 
-The build also produces **Frontline Classic** for comparison. It keeps the
-original 1× resolution, 4:3 framing, camera and collision rules. Both apps
-support remapping keys and controller buttons and have separate memory cards.
+The same app can run the **Classic** profile for comparison. It keeps
+the original 1× resolution, 4:3 framing, camera, collision rules and
+multiplayer lobby. Each profile has its own memory card and controls.
 
 ## Build and play
 
@@ -78,15 +82,91 @@ cd moh-frontline-mac-enhanced
 ```
 
 The first build downloads the pinned source, verifies your disc version,
-caches the [reviewed English subtitle pack](docs/Subtitles.md) and signs **Frontline Enhanced.app** and **Frontline Classic.app** locally.
-Allow several GB of free space. Open either app in Finder or run
-`./scripts/run.sh --classic` to start Classic. Both launch directly into
-the game. You don’t need Dolphin installed.
+caches the [reviewed English subtitle pack](docs/Subtitles.md) and signs
+**Frontline Enhanced.app** locally. Allow several GB of free space.
+You don’t need Dolphin installed.
+
+Open **Frontline Enhanced.app** in Finder or run `./scripts/run.sh`.
+Enhanced starts by default. To compare with Classic, quit the app and
+run `./scripts/run.sh --classic`. Quit and reopen normally to return to
+Enhanced.
 
 To update, quit the game, then run `git pull --ff-only` and
 `./scripts/build.sh` in the project folder. This reuses your prepared disc.
 Supply the image path again if the prepared files are missing. If memory
 runs low, try `JOBS=2 ./scripts/build.sh`.
+
+## Multiplayer
+
+Select **Multiplayer** (the toy soldiers at the top left of the main
+desk) to open **Multiplayer Setup**. You can also press **F2** or choose
+**Game → Set Up Bot Match…** at the desk.
+
+**For local split screen**, choose **Local Multiplayer** at the bottom
+of setup. Connect two to four gamepads and press A on each to join
+Frontline’s original lobby. Local matches use their own characters and
+rules. Classic goes straight to this lobby.
+
+**For a bot match**, use a keyboard and mouse or one controller. No
+second controller is required.
+
+1. Choose **Map** and **Weapon Set**. The arrows cycle through maps
+   **7_1–7_8** and all **11** sets. The preview shows the selected map,
+   the weapons and the starting weapon. The first match defaults to
+   **Bull’s-eye Bridge** and **Set 4** (Thompson). The game remembers
+   both choices.
+2. Choose **Bots**, time limit, kill limit and split screen. The default
+   match has three bots and ends at five kills or five minutes. Each
+   bot can attack you and the other bots.
+3. Open **Character Select**. Use the arrows beside each portrait to
+   cycle through Frontline’s 20 multiplayer characters. Click a star
+   under a bot to choose **Easy** (1), **Normal** (2), **Hard** (3) or
+   **Expert** (4). Two slots can use the same character at different
+   difficulties.
+4. Choose **Done**, then **Start Bot Match**.
+
+Click the controls or use Up and Down to move, Left and Right to change
+a value, Return to confirm and Esc to go back. The controller equivalents
+are the D-pad, A and B. The game remembers the lineup and each
+slot’s difficulty for a character. A new slot uses that character’s
+last saved rating if available. Each Frontline character also has a
+suggested starting rating.
+
+Rising Sun gives each bot character its own traits. Enhanced uses the
+[median traits for each star rating](docs/Validation.md#bot-difficulty).
+Watch how quickly a bot settles its aim, how long it fires between pauses
+and whether it pursues, strafes or looks for cover when hurt. All four
+ratings use Frontline’s normal multiplayer weapon damage and health.
+
+Your view fills the game window by default. The upper right shows the
+time left and every score. **B1**, **B2** and **B3** match the bot
+numbers and radar colors. Use the usual keyboard and mouse or one
+controller. The selected set determines everyone’s weapons and pickups.
+
+Press **Esc** or **Start** to pause. The Mac **Game** menu lets you
+change these settings during a match.
+
+- **Bot Difficulty** lets you change any bot’s rating during play.
+- **Show Bots in Split Screen** shows the other players’ views. One bot
+  uses the lower half. Two or three bots use quadrants, with the spare
+  quadrant showing the scores in a three-player match.
+
+Each bot picks its own target. It favors a visible opponent it is
+already tracking, but can switch to a closer threat. It fires in bursts,
+looks for nearby cover under fire or when low on ammo, then peeks
+back out. Bots can use stairs, ramps and ladders to change floors.
+They can search the three tower landings on Bull’s-eye Bridge and use
+the ladders on Port Authority, Cleaning House, The Hawks Nest, Trial by
+Fire and Miner 1945-er. Rubble Town and Garand Central Station have
+no ladder triggers.
+
+On **7_2–7_8**, bots remember the floor where they last saw an
+opponent. Radar has no height information, so they can search the
+wrong floor first. They look for another route when a ladder is busy,
+back up if they stop making progress and try to return to the entry
+if a climb is blocked. Other players can still obstruct narrow exits.
+See the [bot match checks](docs/Validation.md#multiplayer-bots)
+for coverage.
 
 ## First game
 
@@ -175,6 +255,12 @@ A paused save returns to the pause screen. Choose **Resume** to continue.
 the app or quitting clears them. They never write to the campaign card.
 See [how this was tested](docs/States.md).
 
+If you upgraded from a local build with persistent save states, choose
+**Game → Open Earlier Saves…** at the desk. This option appears only
+when the matching engine was preserved during the upgrade. After the
+restart, use **Game → Load State…**. Quit and reopen the app for the
+current version. Keep a backup of your original Save States folder.
+
 ### Campaign pause menu
 
 Press **Esc** or **Start** in Enhanced. The pause screen keeps the
@@ -232,14 +318,15 @@ and restart to compare the same scene at the same resolution.
   turns reached the renderer **one or two updates earlier**. Aim, position,
   health, ammo and objectives matched the previous build across 1,800
   updates in *Seaside Stowaway*. The test excludes device and display latency.
-- [Testing](docs/Validation.md) covers parts of D-Day and Seaside Stowaway.
-  Full progression, multiplayer, physical controller play and save
-  compatibility across builds still need verification.
+- [Testing](docs/Validation.md) covers parts of D-Day and Seaside Stowaway
+  and multiplayer bot matches. Full progression, other multiplayer modes,
+  physical controller play and save compatibility across builds still
+  need verification.
 
 ## What stays on your Mac
 
-Keep your disc, apps, saves and `.build/` folder private. The apps include
-data from your disc. Both read the same prepared copy under
+Keep your disc, app, saves and `.build/` folder private. Both profiles
+read the same prepared disc under
 `~/Library/Application Support/Frontline Mac/Discs/`. Back up your in-game
 saves from the appropriate memory card folder.
 
@@ -250,7 +337,7 @@ saves from the appropriate memory card folder.
 
 [Open an issue](https://github.com/lifewillbeokay/moh-frontline-mac-enhanced/issues/new)
 with your Mac model, macOS version, commit (`git rev-parse --short HEAD`),
-app edition, mission and steps to reproduce. Include what you expected and
+profile, mission or map and steps to reproduce. Include what you expected and
 what happened. For slowdowns, include **F9** readings and display settings.
 For build failures, paste the first error with personal paths removed.
 
@@ -272,7 +359,7 @@ review `git diff --cached` and run `python3 scripts/check_tree.py`.
   informed widescreen framing, aim and scope controls, [menu navigation](docs/Input.md#credits)
   and the campaign replay tests.
 - **[Rising Sun Enhanced](https://github.com/lifewillbeokay/moh-rising-sun-mac-enhanced)**
-  provided the model for the two Mac editions, in-game Settings, mouse
+  informed the multiplayer setup, bot difficulty, in-game Settings, mouse
   preview, persistent bodies, companion recovery and controller rumble.
   We also adapted its source tree check.
 - **Chris Sotraidis’s** [BlueWake](https://github.com/chrissotraidis/bluewake),

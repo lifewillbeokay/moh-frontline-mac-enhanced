@@ -1,4 +1,4 @@
-"""Install a read-only input for both apps outside the source directory."""
+"""Install a read-only input for both profiles outside the source directory."""
 
 import hashlib
 import os

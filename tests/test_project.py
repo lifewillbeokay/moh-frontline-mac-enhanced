@@ -68,7 +68,8 @@ class ProjectTests(unittest.TestCase):
                 cwd=ROOT,
                 check=True,
             )
-            subprocess.run([exe], check=True)
+            for flags in ([], ["--classic"]):
+                subprocess.run([exe, *flags, "-memoryCard", directory], check=True)
 
     def test_mouse_multipliers(self):
         with tempfile.TemporaryDirectory() as directory:

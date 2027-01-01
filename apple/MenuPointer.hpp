@@ -6,8 +6,13 @@
 #include "MenuTargets.hpp"
 
 extern "C" int EnhancedTakePointer(int page, float margin, float* x, float* y);
+extern "C" bool EnhancedMissionEnabled();
+extern "C" void EnhancedOpenMultiplayerSetup();
+extern bool EnhancedAtDesk();
 
 namespace pointer {
+inline void button(UISInfo_t* ui, int port, int event, float* value);
+
 struct Page {
     UISInfo_t* ui;
     UISScrData_t* data;
@@ -36,7 +41,7 @@ struct Page {
     void send(int event) const {
         if (!current()) return;
         float down = 1;
-        UISProcessEvent(ui, 1, event, 1, &down, 0);
+        button(ui, 1, event, &down);
     }
     // Only dispatch Select after the game's own navigation reaches the
     // target. Disabled or locked rows can skip a value or wrap around.
@@ -70,6 +75,17 @@ struct Page {
         return row <= 4 && seek(0, 0, 0x74, true) && seek(row, list, 0xa0, false);
     }
 };
+
+inline void button(UISInfo_t* ui, int port, int event, float* value) {
+    // Master_Main enables the soldiers (control 26) on Multiplayer.
+    if (event == 7 && port == 1 && EnhancedMissionEnabled() &&
+        ui == g_Shell.m_studio.m_ui && EnhancedAtDesk()) {
+        const Page page{ui, ui->screens[ui->activeScreen].data, ui->activeScreen};
+        if (page.data->numControls == 29 && page.enabled(26) && page.word(0, 0x74) == 1)
+            return EnhancedOpenMultiplayerSetup();
+    }
+    UISProcessEvent(ui, port, event, 1, value, 0);
+}
 
 inline void process(UISInfo_t* ui) {
     const bool paused = ui == g_Pause.m_studio.m_ui && g_Pause.m_paused;
@@ -154,3 +170,14 @@ inline void process(UISInfo_t* ui) {
     if (click && selected) page.send(7);
 }
 } // namespace pointer
+
+// F2 can open setup from any desk entry. Navigate to the soldiers first,
+// then send Select straight to the original script exactly once.
+void EnhancedOpenLocalMultiplayer() {
+    if (!EnhancedMissionEnabled() || !EnhancedAtDesk()) return;
+    auto* ui = g_Shell.m_studio.m_ui;
+    const pointer::Page page{ui, ui->screens[ui->activeScreen].data, ui->activeScreen};
+    if (page.data->numControls != 29 || !page.seek(1, 0, 0x74, true) || !page.enabled(26)) return;
+    float down = 1;
+    UISProcessEvent(ui, 1, 7, 1, &down, 0);
+}

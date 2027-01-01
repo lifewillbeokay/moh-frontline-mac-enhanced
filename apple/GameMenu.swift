@@ -1,11 +1,8 @@
 import AppKit
 import SwiftUI
 
-enum Profile {
+extension Profile {
     @MainActor private(set) static var active: Picture?
-    static let classic = Bundle.main.bundleIdentifier?.hasSuffix(".FrontlineClassic") == true
-    static let edition = classic ? "Classic" : "Enhanced"
-    static let title = "Frontline " + edition
     static let scaleKey = "internalScale"
     static let aspectKey = "campaignAspect"
     static let hudKey = "centerHUD"
@@ -27,7 +24,7 @@ enum Profile {
     static let holdKey = "holdCrouch"
 
     static func updateLook() {
-        let d = UserDefaults.standard
+        let d = UserDefaults.frontline
         func value(_ key: String) -> Float {
             d.object(forKey: key) == nil ? 1 : d.float(forKey: key)
         }
@@ -35,7 +32,7 @@ enum Profile {
     }
 
     static var saved: Picture {
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaults.frontline
         return Picture(classic: classic, requested: defaults.integer(forKey: scaleKey),
                        antialias: defaults.bool(forKey: aaKey),
                        aspect: CampaignAspect(rawValue: defaults.string(forKey: aspectKey) ?? "") ?? .original,
@@ -50,9 +47,10 @@ enum Profile {
         active = picture
         EnhancedMission(!classic)
         if !classic {
+            let defaults = UserDefaults.frontline
+            BotPreferences.shared.apply()
             StickPreferences.apply()
             updateLook()
-            let defaults = UserDefaults.standard
             _ = EnhancedSpatialAudio(defaults.bool(forKey: spatialKey))
             EnhancedControls(defaults.object(forKey: previewKey) as? Bool ?? true,
                              defaults.bool(forKey: holdKey))
@@ -89,9 +87,14 @@ struct FrontlineApp: App {
                         .accessibilityHidden(menu.visible)
                         .overlay(alignment: .topLeading) { FrameMeter() }
                 }
-                if menu.visible { SettingsPanel(menu: menu) }
+                if menu.settingUpDuel {
+                    BotSetup(menu: menu)
+                } else if menu.visible {
+                    SettingsPanel(menu: menu)
+                }
             }
             .frame(minWidth: 640, minHeight: 480)
+            .defaultAppStorage(UserDefaults.frontline)
         }
         .defaultSize(width: 880, height: 660)
         .windowResizability(.contentMinSize)
@@ -109,12 +112,26 @@ final class GameMenu: ObservableObject {
         case audio = "Audio"
     }
     @Published var ready = false
+    @Published private(set) var duelAvailable = false
+    @Published private(set) var settingUpDuel = false
+    @Published var lobby = BotLobby()
+    private var padReleased = false
     @Published private(set) var visible = false
     @Published var page = Page.keys
     private var pause = SettingsPause()
 
     // Consume game-thread requests on the display link's main thread.
     func pollMission() {
+        let available = EnhancedMultiplayerAvailable()
+        if available != duelAvailable { duelAvailable = available }
+        if settingUpDuel && !available { show(false) }
+        if settingUpDuel {
+            let solo = EnhancedDuelAvailable()
+            if solo != lobby.solo { lobby.solo = solo }
+        }
+        if available && ready && EnhancedTakeMultiplayerSetup() && !visible {
+            setupDuel()
+        }
         if EnhancedStickChanged() { StickPreferences.save() }
         if EnhancedTakeSettings() {
             page = .keys
@@ -122,8 +139,50 @@ final class GameMenu: ObservableObject {
         }
     }
 
-    func toggle() { show(!visible) }
+    func toggle() {
+        if settingUpDuel { BotLobby.Cue.back.play() }
+        show(!visible)
+    }
+    func setupDuel() {
+        guard ready, duelAvailable, !visible else { return }
+        let solo = EnhancedDuelAvailable()
+        lobby = BotLobby(row: solo ? .map : .local, solo: solo)
+        padReleased = false
+        settingUpDuel = true
+        show(true)
+        BotLobby.Cue.select.play()
+    }
+    func duelCommand(_ command: BotLobby.Command, fromPad: Bool = false) {
+        guard settingUpDuel, duelAvailable else { return }
+        lobby.usingPad = fromPad
+        switch lobby.handle(command, BotPreferences.shared) {
+        case .play:
+            BotPreferences.shared.apply()
+            EnhancedRequestDuel()
+            show(false)
+        case .local:
+            EnhancedRequestLocal()
+            show(false)
+        case .close: show(false)
+        case .stay: break
+        }
+    }
+    func duelPad(_ buttons: UInt16, _ stick: SIMD2<Float>) {
+        let held = Int(buttons)
+        guard NSApp.isActive, NSApp.keyWindow != nil else { padReleased = false; return }
+        let action: BotLobby.Command
+        if held & FrontlineButtonB != 0 { action = .back }
+        else if held & FrontlineButtonA != 0 { action = .confirm }
+        else if held & FrontlineButtonUp != 0 || stick.y > 0.55 { action = .up }
+        else if held & FrontlineButtonDown != 0 || stick.y < -0.55 { action = .down }
+        else if held & FrontlineButtonLeft != 0 || stick.x < -0.55 { action = .left }
+        else if held & FrontlineButtonRight != 0 || stick.x > 0.55 { action = .right }
+        else { padReleased = true; return }
+        if padReleased { duelCommand(action, fromPad: true) }
+        padReleased = false
+    }
     func display() {
+        settingUpDuel = false
         page = .display
         show(true)
     }
@@ -131,6 +190,7 @@ final class GameMenu: ObservableObject {
     private func show(_ open: Bool) {
         guard ready, visible != open else { return }
         pause.reset()
+        if !open { settingUpDuel = false }
         visible = open
     }
 
@@ -145,7 +205,27 @@ final class GameMenu: ObservableObject {
 
 struct FrontlineCommands: Commands {
     @ObservedObject var menu: GameMenu
-    @AppStorage(Profile.fpsKey) private var showFPS = false
+    @AppStorage(Profile.fpsKey, store: UserDefaults.frontline) private var showFPS = false
+    @ObservedObject private var bots = BotPreferences.shared
+
+    // Earlier persistent saves need the exact engine that wrote them.
+    // Hand over the process at the desk so only one engine owns the card.
+    private static let campaign = Bundle.main.builtInPlugInsURL
+        .flatMap { Bundle(url: $0.appendingPathComponent("Campaign.bundle")) }?.executablePath
+
+    private func openEarlierSaves(_ path: String) {
+        let alert = NSAlert()
+        alert.messageText = "Restart to open earlier saves?"
+        alert.informativeText = "After the restart, choose Game → Load State… at the desk. Quit and reopen Frontline Enhanced to return to the current version."
+        alert.addButton(withTitle: "Restart")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn, menu.duelAvailable else { return }
+        if UserDefaults.frontline.synchronize() {
+            unsetenv("FRONTLINE_RESTART")
+            _ = execv(path, CommandLine.unsafeArgv)
+        }
+        NSAlert(error: CocoaError(.executableLoad)).runModal()
+    }
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
@@ -153,10 +233,27 @@ struct FrontlineCommands: Commands {
                 .disabled(!menu.ready)
         }
         CommandMenu("Game") {
-            Button(menu.visible ? "Close Settings" : "Settings…") { menu.toggle() }
+            Button(menu.settingUpDuel ? "Close Bot Setup" : menu.visible ? "Close Settings" : "Settings…") { menu.toggle() }
                 .keyboardShortcut(KeyEquivalent("\u{F704}"), modifiers: [])
                 .disabled(!menu.ready)
             if !Profile.classic {
+                Divider()
+                Button("Set Up Bot Match…") { menu.setupDuel() }
+                    .keyboardShortcut(KeyEquivalent("\u{F705}"), modifiers: [])
+                    .disabled(!menu.duelAvailable || menu.visible)
+                Menu("Bot Difficulty") {
+                    ForEach(1...bots.count, id: \.self) { port in
+                        Picker("Bot \(port)", selection: Binding(
+                            get: { bots.skills[port] },
+                            set: { bots.setSkill($0, port: port) }
+                        )) {
+                            ForEach(BotPreferences.levels.indices, id: \.self) { level in
+                                Text(BotPreferences.levels[level]).tag(level)
+                            }
+                        }.pickerStyle(.menu)
+                    }
+                }
+                Toggle("Show Bots in Split Screen", isOn: $bots.split)
                 Divider()
                 Button("Quick Save") { EnhancedQuick(false) }
                     .keyboardShortcut(KeyEquivalent("\u{F708}"), modifiers: [])
@@ -164,6 +261,10 @@ struct FrontlineCommands: Commands {
                 Button("Quick Load") { EnhancedQuick(true) }
                     .keyboardShortcut(KeyEquivalent("\u{F70B}"), modifiers: [])
                     .disabled(!menu.ready || menu.visible)
+                if let path = Self.campaign {
+                    Button("Open Earlier Saves…") { openEarlierSaves(path) }
+                        .disabled(!menu.duelAvailable || menu.visible)
+                }
             }
         }
         CommandGroup(after: .toolbar) {
@@ -264,7 +365,7 @@ private struct SettingsPanel: View {
     }
 
     private func restart() {
-        guard let path = Bundle.main.executablePath, UserDefaults.standard.synchronize() else {
+        guard let path = Bundle.main.executablePath, UserDefaults.frontline.synchronize() else {
             restartFailed = true
             return
         }
@@ -460,7 +561,7 @@ enum StickPreferences {
     static let defaults = [100, 100, 100, 0, 0, 50]
 
     static func apply() {
-        let store = UserDefaults.standard
+        let store = UserDefaults.frontline
         for (index, key) in keys.enumerated() {
             let value = store.object(forKey: key) as? Int ?? defaults[index]
             EnhancedStickSet(Int32(index), Int32(clamping: value))
@@ -470,7 +571,7 @@ enum StickPreferences {
     static func save() {
         for (index, key) in keys.enumerated() {
             let value = Int(EnhancedStickGet(Int32(index)))
-            UserDefaults.standard.set(value, forKey: key)
+            UserDefaults.frontline.set(value, forKey: key)
         }
     }
 }
@@ -481,7 +582,7 @@ struct StickSection: View {
     private func change(_ index: Int, _ value: Int) {
         values[index] = value
         EnhancedStickSet(Int32(index), Int32(value))
-        UserDefaults.standard.set(value, forKey: StickPreferences.keys[index])
+        UserDefaults.frontline.set(value, forKey: StickPreferences.keys[index])
     }
 
     var body: some View {

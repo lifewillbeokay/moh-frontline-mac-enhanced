@@ -2,7 +2,27 @@ import Foundation
 
 @main
 enum ProfileCheck {
-    static func main() {
+    static func main() throws {
+        let classic = CommandLine.arguments.contains("--classic")
+        precondition(Profile.title == (classic ? "Frontline Classic" : "Frontline Enhanced"))
+        precondition((UserDefaults.frontline === UserDefaults.standard) == !classic)
+        if let i = CommandLine.arguments.firstIndex(of: "-memoryCard") {
+            precondition(UserDefaults.frontline.string(forKey: "memoryCard") == CommandLine.arguments[i + 1])
+            let card = URL(fileURLWithPath: CommandLine.arguments[i + 1]).appendingPathComponent(Profile.title)
+            try Profile.prepareCard(nil)
+            try Profile.prepareCard("")
+            try Profile.prepareCard(card.path)
+            let file = card.appendingPathComponent("existing.gci")
+            try Data([1, 2, 3]).write(to: file)
+            try Profile.prepareCard(card.path)
+            let contents = try Data(contentsOf: file)
+            precondition(contents == Data([1, 2, 3]))
+            do {
+                try Profile.prepareCard(file.path)
+                preconditionFailure("A file cannot be used as a card directory")
+            } catch {}
+        }
+
         var pause = SettingsPause()
         precondition(!pause.request(visible: false, playing: true))
         precondition(!pause.request(visible: true, playing: false))

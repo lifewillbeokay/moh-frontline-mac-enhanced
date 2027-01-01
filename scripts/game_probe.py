@@ -4,7 +4,13 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from overlay import replace_once
 from smoke import ROOT
+
+
+def skip_intro(source):
+    """Skip the startup movies in the instrumented test module only."""
+    return replace_once(source, "if (!g_Shell.field_0x18EC) {", "if (false) {")
 
 
 def build(directory, names, transform, mac=ROOT / "mac"):

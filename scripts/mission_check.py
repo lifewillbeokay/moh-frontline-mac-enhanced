@@ -6,7 +6,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
-from game_probe import build
+from game_probe import build, skip_intro
 from overlay import replace_once
 from smoke import DISC, ROOT, RUNNER
 from verify import verify
@@ -125,7 +125,7 @@ def instrument(name, source):
         after("        m_studio.iSirenUpdate(frames);", TRACE)
     else:
         source = "bool testRoute;\n" + source
-        source = replace_once(source, "if (!g_Shell.field_0x18EC) {", "if (false) {")
+        source = skip_intro(source)
         after("    g_uiGameState |= GAMESTATE_IN_SHELL;", BOOT)
         source = replace_once(
             source, "while (!restoring) {", "while (!restoring && !testRoute) {"

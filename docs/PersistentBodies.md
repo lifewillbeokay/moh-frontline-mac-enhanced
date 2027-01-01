@@ -34,7 +34,7 @@ The [Rising Sun feature][rs] supplied the design for [tracking][tracker]
 and [freezing a pose][frozen]. The [other implementation in Frontline
 Rewritten][native] retains the animated object for 90 seconds and expands
 the pool. Its [development notes][cost] describe frame drops and animation
-cache pressure with many bodies. Both Mac apps keep Classic gameplay and
+cache pressure with many bodies. Both profiles keep Classic gameplay and
 the [original pool size][pool].
 
 The [build overlay](../scripts/bodies.py) inserts callbacks at named
@@ -82,7 +82,7 @@ The [test driver](../scripts/body_benchmark.py) links a separate module
 under `.build/body-tests/` using the local Ninja commands. It loads Seaside
 Stowaway with a temporary card, approaches the jeep, turns left, and sends
 a synthetic bullet event to a recently drawn enemy at most once per 250
-updates. The game decides the outcome. Neither app contains the injected
+updates. The game decides the outcome. Neither profile contains the injected
 hits, camera override or fixed timestep. Do not publish dumps or logs.
 
 **Gameplay comparison.** Use a fixed seed, one simulation tick per update

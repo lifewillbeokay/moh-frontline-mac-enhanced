@@ -1,5 +1,31 @@
 import Foundation
 
+extension UserDefaults {
+    // Keep the old Classic preference domain and card when using one bundle.
+    static var frontline: UserDefaults {
+        guard Profile.classic else { return .standard }
+        return UserDefaults(suiteName: "io.github.lifewillbeokay.FrontlineClassic")!
+    }
+}
+
+enum Profile {
+    static let classic = CommandLine.arguments.dropFirst().contains("--classic")
+    static let edition = classic ? "Classic" : "Enhanced"
+    static let title = "Frontline " + edition
+
+    // Opening a custom card can block for a macOS privacy prompt. Do this
+    // before starting the game clock, while the interrupt queue is idle.
+    static func prepareCard(_ path: String?) throws {
+        guard let path, !path.isEmpty else { return } // No card inserted.
+        let manager = FileManager.default
+        if !manager.fileExists(atPath: path) {
+            try manager.createDirectory(atPath: path, withIntermediateDirectories: false)
+        }
+        // An existing directory can still require consent to enumerate.
+        _ = try manager.contentsOfDirectory(atPath: path)
+    }
+}
+
 /// Choices stay stable across launches and changes to their order in Settings.
 enum CampaignAspect: String, CaseIterable {
     case original = "4:3"

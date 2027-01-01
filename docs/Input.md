@@ -70,6 +70,11 @@ within the actual display area. Clicks in the black bars are ignored.
 
 - The main desk, Options desk and Personal Records have clickable objects.
   The arrows on the main desk's nameplate cycle through the available choices.
+- In Enhanced, the toy soldiers open **Multiplayer Setup**. **Local
+  Multiplayer** sends Select to Frontline’s original lobby. Each gamepad
+  gets its own port until the players return to the desk. The keyboard
+  and mouse continue to control Player 1. **Esc** or **B** backs out of
+  setup. In Classic the soldiers lead straight to the original lobby.
 - In the Mission Log, select the mission heading and then a level. On a
   fresh card, select the first mission and level, difficulty, a controller
   layout, then the controller diagram to confirm.
@@ -162,7 +167,7 @@ For a revision comparison, add `--before PATH` to the input check. Use
 the absolute path of the previous checkout's built `.build/mac` directory.
 This also runs the original GX renderer and 4:3 Classic settings in both
 revisions. The checks compile private probe modules inside `.build`.
-No injected input, clock override or test card ships with either app.
+No injected input, clock override or test card ships with either profile.
 
 The original menu check enters Options and returns, selects the first campaign
 level, chooses difficulty and controls, then pauses, selects Quit, cancels

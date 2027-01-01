@@ -23,6 +23,247 @@ prepared copies, unexpected changes in upstream source, misleading replay
 results and files that must stay private. The tree check examines the Git
 index, including force-added paths. Review the contents before any push.
 
+### App startup
+
+The profile test runs the same Swift executable with and without
+`--classic`. It checks the profile name, preferences, memory card override,
+directory creation and rejection of a file in place of a folder.
+
+Opening a custom card under Documents once blocked the game thread at a
+macOS permission prompt until the interrupt queue filled. The app now
+opens the card folder before starting the game clock. A local test of the
+generated startup code delayed card access by two seconds. Both profiles
+waited before calling the game entry point. A file in place of the card
+folder produced one alert and zero calls to the game entry point.
+
+## Multiplayer bots
+
+Build the app with `./scripts/build.sh`. The following checks
+use temporary memory cards and an instrumented module under
+`.build/bot-check/`. The tests drive the regular match request at the
+desk and read the native kill counts for each shooter and victim.
+
+Run `python3 scripts/bot_menu_check.py` to check Multiplayer on the
+original US desk. The Enhanced test clicks the soldiers, simulates a
+controller A press and checks both setup requests. It exercises Local
+Multiplayer from the soldiers and from Play (the F2 route), then joins
+two simulated controllers. Classic enters the original lobby directly.
+The test checks shell sound events for select, change and back, including
+a single native select when entering the local lobby. It does not measure
+the volume or use physical gamepads. In a separate Mac input check,
+two GameController snapshots had independent buttons in the local
+lobby, kept their port numbers when enumerated in reverse order and
+returned to shared input at the desk.
+
+### Bot difficulty
+
+The Rising Sun comparison used US GR8E69 and the local decompilation at
+`3be87e94`. In `handler_mp_bot_menu.cpp` the menu records a character
+selection. `CreateBots.cpp` and `CreateBot.cpp` use the selected character’s
+ten traits. The one to four stars appear in the portrait artwork. All
+nine versus maps had the same 30 character profiles. Characters with
+the same number of stars can differ.
+
+For each star count, [BotSkill.hpp](../apple/BotSkill.hpp) uses the median
+of each of six traits relevant to Frontline free-for-all. The column
+names describe how Enhanced uses the values.
+
+| Rating | Profiles | Accuracy | Pursuit | Resolve | Camping | Burst | Mobility |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Easy (1) | 7 | 0.10 | 0.30 | 0.40 | 0.20 | 0.30 | 0.20 |
+| Normal (2) | 8 | 0.50 | 0.60 | 0.50 | 0.40 | 0.70 | 0.60 |
+| Hard (3) | 8 | 0.70 | 0.70 | 0.80 | 0.35 | 0.75 | 0.55 |
+| Expert (4) | 7 | 0.80 | 1.00 | 1.00 | 0.00 | 0.90 | 1.00 |
+
+Each rating shares one profile across Frontline’s roster. The starting
+ratings in [BotSetup.swift](../apple/BotSetup.swift) are suggestions for
+these 20 characters. Existing slot, character and legacy difficulty
+settings take priority. The Swift tests cover those preferences and
+wrapping the selection between Easy and Expert.
+
+- `BotAim.cpp` and `BotFireCurrentWeapon.cpp` supply the aiming curve,
+  movement penalties and target lead. Frontline scales the lateral error
+  inside ten metres and caps it at half the range so a bot can turn its
+  whole body in a close fight. Losing sight resets aim and firing.
+- `BotShootEnemy.cpp` varies burst and pause lengths with the burst trait
+  and the weapon’s refire time. There is no fixed reaction delay per star.
+- `BotChase.cpp`, `BotStrafeEnemy.cpp` and `BotRetreatHealth.cpp` inform
+  pursuit, sidesteps and retreat. Frontline checks its own walkable floor,
+  cover and ladder routes. Each bot draws from a separate random stream.
+
+A local comparison ran the original PowerPC `UpdateTargetting` and
+`ShootEnemy` routines with controlled clock and random inputs. Across all
+four profiles, 1,924 samples of the raw aim curve over eight seconds
+differed by less than 0.000003 world units. For 128 combinations of
+rating, firing state, refire time and random input, interval lengths
+differed by less than 0.0000003 seconds. These checks cover the two
+calculations in isolation. Frontline supplies the weapons, movement,
+collision and visibility checks. Playing Enhanced requires only Frontline.
+
+In four separate **7_1** openings, a single bot first saw the idle player
+at 12.33 metres. With the same starting positions and random seed, the
+game recorded its first shot after 1.40 seconds on Easy, 0.65 on Normal,
+0.65 on Hard and 0.27 on Expert. The clock started at first sight and
+stopped when the native shot count increased. Normal and Hard opened
+fire together in this encounter despite having different aim errors and
+burst lengths. These observations are specific to that opening.
+
+With the new profiles, an idle human and three bots played set 4 to five
+kills. On **7_1**, Easy, Normal and Hard scored 0, 5 and 3 with seven
+bot-on-bot kills. On **7_8**, Normal, Hard and Expert scored 3, 5 and 4
+with nine bot-on-bot kills. Reproduce the second setup with
+`python3 scripts/bot_check.py --stage 8 --weapons 4 --stars 2 3 4`.
+Both runs restored the shell and entered **6_2** with bots off. These
+matches exercise combat and match cleanup. Difficulty balance against
+a human still needs playtesting.
+
+Another **7_1** run with `--stars 2 3 4` finished 4, 4 and 5. The bots
+scored ten kills against each other and returned to single-player **6_2**
+with the pre-match shell checksum and bots off.
+
+### Match coverage
+
+The shell adapter test checks all 88 valid map and weapon set combinations
+and rejects out-of-range choices before saving any shell state. Use
+`python3 scripts/bot_check.py --arenas` for the 11 in-game checks below.
+Each run checks the stage, all four starting weapons, movement by all
+three bots, shots from at least two bots and a kill between bots. It
+stops once these conditions hold. The human is idle.
+
+| Stage | Map | Weapon set tested |
+| --- | --- | --- |
+| 7_1 | Bull’s-eye Bridge | 1, 9, 10, 11 |
+| 7_2 | Port Authority | 3 |
+| 7_3 | Cleaning House | 2 |
+| 7_4 | Rubble Town | 5 |
+| 7_5 | Garand Central Station | 4 |
+| 7_6 | The Hawks Nest | 7 |
+| 7_7 | Trial by Fire | 8 |
+| 7_8 | Miner 1945-er | 6 |
+
+Before the four-rating update, the 11 openings above passed with Easy,
+Normal and Hard in separate slots. A second pass used the default
+characters, three Normal bots and set 4 on all eight maps.
+Every map passed the same movement and combat
+checks. The two passes covered 18 distinct combinations in the game.
+
+The map titles and weapon sheets come from the prepared disc. The short
+set descriptions in setup are local labels for Frontline’s numbered
+sets. The game still reads the original weapon and pickup tables.
+For stages 7_2 through 7_8 the vehicle effects bank uses a relative path.
+Bot matches resolve this reference to the shared bank in 7_1.
+
+Omit `--arenas` for a full match and campaign handoff. For example,
+`python3 scripts/bot_check.py --stage 5 --weapons 4` runs Garand Central
+Station with the Thompson. In two earlier runs the bots scored 1, 5 and 4,
+then 1, 5 and 3. They scored eight and six kills against each other,
+respectively. Without arguments the check uses 7_1 and set 4.
+
+| Command | Setup on Bull’s-eye Bridge (7_1) | Observed result |
+| --- | --- | --- |
+| `python3 scripts/bot_check.py` | Idle human, Easy, Normal and Hard bots | All three bots moved and fired. Normal won with five kills. |
+| `python3 scripts/bot_check.py --bots 2` | Idle human, Easy and Normal bots | The Normal bot scored four kills against the Easy bot and one against the human. |
+| `python3 scripts/bot_check.py --bots 1` | Aim and fire inputs for the human until the first kill, Normal bot | Both players died and respawned. The bot won 5–1 and used 363 shots. |
+
+The three-bot test selects Manon, Sturmgeist, Jurgen Ramius and Benson.
+It checks distinct controller ports and teams, bodies, skills and the
+ten-minute, five-kill limits. The camera switches from single view to
+split screen and back, and the game pauses and resumes. The tests
+check the final score, the restored shell checksum, cleared controller
+assignments and the handoff to **6_2** with one player, normal camera
+and bots off. A Classic control entered **6_2** with no bot option.
+The temporary cards stayed empty.
+
+Separate four-player starts loaded all 20 models in groups of four.
+Another run used Sturmgeist in all four slots with three different
+skills. Player one scored using aim and trigger inputs. Offscreen
+AppKit checks rendered both setup pages at 640 × 480 and loaded all
+eight maps and eleven weapon sheets. Mouse input changed the map,
+weapon set, bot count, time and kill limits, split screen, all four
+characters and each bot’s rating, including Expert. Keyboard and mouse
+runs reached **Start Bot Match**. A click on **Local Multiplayer** issued the local
+request. The Swift test reopens preferences in an isolated defaults
+domain and checks that duplicate characters retain independent ratings.
+
+Run `python3 scripts/bot_routes.py` to exercise two encounters on
+Bull’s-eye Bridge. The tower fixture moves only the initial player starts
+in the test module. Player one starts on the highest platform and player two
+on the street. On Normal, the bot attached to the ladder, stood on each
+of three upper landings, scored against player one, then reattached and
+returned to street level. The check reads the player's climbing flag,
+ground contact, elevation and score. The bot receives no target height
+from radar. The second fixture uses the original spawns on Easy. It
+observed a retreat from sight, a hold behind the corner, a peek and
+renewed fire after visual contact.
+
+Run `python3 scripts/bot_ladders.py` to check floor changes on the other
+seven maps. The private test module changes the bots’ initial spawns
+and supplies destinations in place of combat targets. It restores the
+spawn triggers before the bots scan the map. The game still handles
+movement, collision, jumping and attachment.
+
+| Stage | Route check |
+| --- | --- |
+| 7_2 | 11 ladders, including four crane approaches |
+| 7_3 | Three ladders, including two side exits |
+| 7_4 | A ramp and two narrow doorways |
+| 7_5 | Two routes between the station floors |
+| 7_6 | Two ladders |
+| 7_7 | Two ladders |
+| 7_8 | Three ladders |
+
+Each ladder requires the native climbing flag inside the shaft away
+from either end, then ground contact near the destination at the right
+height. The check repeats those conditions on the return trip. Walking
+routes require the bot to reach both endpoints on foot. The standalone
+tests also check a blocked climb, a second ladder when the first is
+unavailable, and a diagonal opening between grid cells.
+
+All 21 ladders and five walking routes passed both legs. In two separate
+duels, only the initial spawns changed. The human stood still on a crane
+in Port Authority and on a platform in The Hawks Nest. In each case a
+Normal bot chose the ladder, climbed, scored against the human and
+started climbing down. A separate three-bot run on Port Authority used
+the original spawns. All three bots climbed during the match.
+
+The 11 combat openings passed again with the ladder changes.
+`python3 scripts/bot_check.py --stage 8 --weapons 4` finished with bot
+scores of 2, 5 and 3 and nine bot-on-bot kills. It restored the shell
+checksum and entered **6_2** with one player and bots off.
+
+Single view skips rendering the bot cameras. Bullet collision reads
+bone matrices normally updated when another camera draws the body.
+Single view refreshes all player poses and bounds, including bots outside
+the human view. A headless run with the signed test module switched
+to four quadrants and back. In the split view, Bot 2 and Bot 3 exchanged
+kills. The kill notices appeared above the score rows in both views.
+
+The standalone steering tests cover blocked corners, lead against a
+moving opponent, firing intervals and loss of sight at 30 and 60 Hz.
+
+After the four-rating update, fixed-input replays matched the pre-bot
+build for 767 Enhanced and 791 Classic updates on **1_1**, and 788 Enhanced
+and 667 Classic updates on **6_2**. The comparison covered player
+position, health, weapon and ammo, soldier counts and objective flags.
+The separate `python3 scripts/state_check.py --compare 6_2 1_1` test
+also verified an Enhanced quick save and load in each stage. These tests
+cover the opening of each level. Full campaign progression, every spawn
+pair and physical controller input remain untested.
+
+To check the [bot setup](../README.md#multiplayer)
+manually, select **Multiplayer** on the desk. Change **Map** and
+**Weapon Set**. Confirm the two preview images and starting weapon
+change. Select three bots and open
+**Character Select**. Pick the same character twice and set different
+star ratings. Check the selection survives a relaunch. Choose **Done**,
+then **Start Bot Match**. Move and fire.
+Check the four scores, radar colors and timer. Pause and turn on
+**Game → Show Bots in Split Screen**. Change Bot 2 under **Game → Bot
+Difficulty**. Resume and check the four views. Turn split screen off and
+check that all scores and the clock continue. Pause and quit. At the main
+desk, use **Game → Set Up Bot Match…** and check that the new round
+starts with every score at zero.
+
 ## Performance checks
 
 [Performance](Performance.md) covers the 60 and 120 Hz presentation
@@ -59,7 +300,7 @@ replays Seaside Stowaway with the enemy hit fixture from the body tests.
 It places the player in a synthetic one-metre opening beside a live ally
 and holds forward for 210 updates. Each run has its own temporary card.
 The control skips only the recovery call. The probes and extra geometry
-are absent from both apps.
+are absent from both profiles.
 
 | Observation | Control | Enhanced |
 | --- | --- | --- |
@@ -141,7 +382,7 @@ Classic exclusion.
 
 ## Mac settings checks
 
-The two Mac apps opened straight into the game. Enhanced opened its
+In the earlier two-bundle build, both profiles opened straight into the game. Enhanced opened its
 in-game panel from F1 and **View → Display Settings…**. Command + comma
 closed the panel. The Display tab showed the saved aspect, scale, HUD
 position, Metal, filtering and MSAA settings. Changing persistent bodies
@@ -156,7 +397,7 @@ controller rebinding with a physical device still need a playthrough.
 
 ## Local Metal checks
 
-[Build both apps](../README.md#build-and-play) first. The headless runner
+[Build the app](../README.md#build-and-play) first. The headless runner
 uses the same game module and Metal renderer with a temporary slot A.
 Each run writes a local log under `.build/` and leaves the regular cards
 alone. No image dump is requested.
@@ -250,7 +491,7 @@ equipment still struck it. This sample describes one position and pose.
 
 ## Enemy fire and filtering
 
-Build both apps first. The first command links a temporary test module
+Build the app first. The first command links a temporary test module
 with collision probes. The second uses the regular game module. Each
 uses temporary card storage.
 
@@ -297,7 +538,7 @@ describe one machine and a short route.
 
 | Check | Result |
 |---|---|
-| Build from an empty work directory | Prepared the disc, fetched both pinned revisions and built two arm64 apps |
+| Earlier build from an empty work directory | Prepared the disc, fetched both pinned revisions and built two arm64 apps |
 | Package check | Both local ad hoc signatures passed deep verification |
 | Source checks | Seven tests passed in the initial build |
 | 1×, MSAA off | 640 × 448, on-foot movement and three player shots |
@@ -388,7 +629,7 @@ and console parity all need further testing.
 The Enhanced app uses the interpolation and rear-channel fixes from
 [Chocoguy's earlier mixer](https://github.com/chocoguy/FrontlineRewritten/commit/537d4823e649d480059d1be9c1658f4d5e317478).
 Classic retains the low 32 bits of the interpolation product and its
-two-channel output. Both apps retain the 32 kHz clock, the game's effects
+two-channel output. Both profiles retain the 32 kHz clock, the game's effects
 and the same save layout.
 
 Run `python3 -m unittest discover -s tests -p test_mixer.py -v` without
