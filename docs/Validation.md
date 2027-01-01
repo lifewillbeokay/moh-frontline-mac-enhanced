@@ -343,6 +343,43 @@ two repeated frames during passage. These tests establish no guarantee
 of a locked frame rate. The exact reported doorway and other missions
 still need playtesting.
 
+## Gerrit's escape
+
+In Operation Repunzel (2-3), the player's route back toward the earlier
+rooms swaps compartment 14 for 10. The last two legs of Gerrit's escape
+depend on 14 for both the balcony floor and the street below. The roof
+in 13 can keep the long ground check hitting geometry while the short
+check at his feet finds nothing. By the time the player returns, Gerrit
+can already be below both floors.
+
+Enhanced uses the soldier's existing halt operation before each movement
+attempt on those legs while 14 is being evicted or is absent. The check
+uses the current compartment list, so it needs no saved flag. Animation,
+script events and streaming continue. The guard ends when collision returns
+or the walking order ends. It never sets a position, advances a waypoint
+or completes an objective. A save made after the fall still needs a retry
+from before the fall.
+
+After building, run `python3 scripts/gerrit_check.py`. A private test
+module starts the original prisoner in his cell and sends the release
+message. It moves the player between the two corridor triggers for 300
+updates while Gerrit approaches the balcony. It runs the normal walk and
+the backtrack with the guard enabled and bypassed. The control must fall
+on the backtrack. The fix must hold him still and then reach the original
+balcony interaction in continuous steps. Both routes compare player
+position, health, weapons, ammunition, objectives, soldier counts and
+the positions and script states of other soldiers for 6,100 updates.
+The uninterrupted walk also compares Gerrit. The last pass uses the
+normal clock and 3× offscreen Metal rendering. This check ends before
+the player orders the scripted jump.
+
+In a fixed-step replay the control fell to Z −99.10. With the guard,
+Gerrit held the same position for all 303 samples with the compartment
+absent, then reached the interaction on update 5,870. The largest step on
+the final approach was 3.2 cm or less. All 34,195 player and other soldier
+samples matched. Without backtracking both runs arrived on update 5,570
+and all 35,675 samples matched, including Gerrit.
+
 ## Blocked patrols
 
 The guard beside the train in stage `1_4` can finish his approach path

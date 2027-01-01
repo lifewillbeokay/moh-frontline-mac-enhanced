@@ -43,6 +43,9 @@ This project is not endorsed by or affiliated with EA or its licensors.
   Keep walking into a stationary roaming ally for about 1.25 seconds.
   If there's space, he'll try to move aside. Soldiers in combat, on
   scripted walks or holding cover keep their orders.
+- **[Gerrit's escape](docs/Validation.md#gerrits-escape).** In Operation
+  Repunzel, backtracking past the cells can unload the balcony floor.
+  Gerrit now waits for it to return and finishes the walk on foot.
 - **[Blocked patrols](docs/Validation.md#blocked-patrols).**
   An enemy running into a wall while trying to start a patrol can turn
   and join the route on foot once the game finds a clear approach.
