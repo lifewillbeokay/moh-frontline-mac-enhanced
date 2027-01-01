@@ -5,7 +5,7 @@ import unittest
 from native import check_cpp
 
 CHECK = r"""
-#include "FireFade.hpp"
+#include "LoopFade.hpp"
 #include <cassert>
 
 int main() {
@@ -14,14 +14,14 @@ int main() {
     const uint32_t reordered[] = {3, 67, 51, 52};
     const uint32_t enter[] = {2, 52, 66};
     const uint32_t empty[] = {0, 67};
-    assert(FireFade::stopsOnExit(single));
-    assert(FireFade::stopsOnExit(compound));
-    assert(FireFade::stopsOnExit(reordered));
-    assert(!FireFade::stopsOnExit(enter));
-    assert(!FireFade::stopsOnExit(empty));
-    assert(!FireFade::stopsOnExit(nullptr));
+    assert(LoopFade::contains(single, 67));
+    assert(LoopFade::contains(compound, 67));
+    assert(LoopFade::contains(reordered, 67));
+    assert(!LoopFade::contains(enter, 67));
+    assert(!LoopFade::contains(empty, 67));
+    assert(!LoopFade::contains(nullptr, 67));
 
-    FireFade f;
+    LoopFade f;
     f.radius = 4;
     f.top = 2;
     f.bottom = -5;
@@ -29,7 +29,7 @@ int main() {
     // Short cylinders keep their original distance loss. For a large
     // fire the bank must stay audible until the envelope releases it.
     assert(f.mixerDistance(7, 10) == 70);
-    FireFade large = f;
+    LoopFade large = f;
     large.radius = 10;
     assert(large.mixerDistance(3, 10) == 30);
     assert(large.mixerDistance(5, 10) == 50);
@@ -43,7 +43,7 @@ int main() {
     large.radius = -1;
     assert(large.mixerDistance(10, 10) == 100);
     large.leaving = true;
-    large.phase = FireFade::full;
+    large.phase = LoopFade::full;
     assert(large.advance(24, 0, 0, 0) == 0 && large.finished());
 
     int gain = 0;

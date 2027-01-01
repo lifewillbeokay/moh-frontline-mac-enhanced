@@ -977,7 +977,7 @@ When a playing fire has no saved bounds, its first audio update looks
 up the cylinder by matching the live script owner and its ID.
 
 In Enhanced single-player, fixed-position fire loops fade in over 12 game
-updates after the original start. Outside the cylinder the [envelope](../apple/FireFade.hpp)
+updates after the original start. Outside the cylinder the [envelope](../apple/LoopFade.hpp)
 reaches half gain at 1.5 world units and silence at three. Returning
 during the fade keeps the voice and its playback position. Vertical exits
 and scripted stops inside the cylinder use a short timed release. After
@@ -993,10 +993,10 @@ The actual source position still drives direction and occlusion.
 Shorter ranges retain the original distance curve.
 
 The [overlay](../scripts/fire.py) checks the sound table key (446, 57)
-and the loop script together. Attached sounds, scripted completion events,
-other banks, multiplayer and Classic retain their original behavior. A
-fading loop yields its scheduler slot if the queue fills. The game stores
-the envelope with each scheduled sound, including in-memory saves.
+and the loop script together. Only fires without a completion callback
+can carry past the boundary. A fading fire yields its scheduler slot if
+the queue fills. The game stores the envelope with each scheduled sound
+and preserves it in memory when saving.
 
 After building, run these from the repository root.
 
@@ -1051,3 +1051,84 @@ combined two updates once. The repeat had no combined updates.
 
 These measurements cover synthetic routes with offscreen rendering.
 Listening in-game and checking visible frame pacing still require playtesting.
+
+### Ambient loops
+
+In Enhanced single-player, nine fixed-position sounds fade inside their
+original boundaries. A sound can reach zero gain while its script still
+owns the voice. The original exit message removes it, including any
+completion callback, on the usual update.
+
+[Loop selection](../apple/LoopTrigger.hpp) requires a scheduled positional
+loop, one of the two supported script classes and a matching pair of
+player messages (66/67 or 71/167). Both lists can contain extra messages.
+There is no stage or object list in the runtime. One-shots, attached
+sounds, loops without an exit, the level-wide ambience track, Classic
+and multiplayer keep their existing behavior.
+
+The [gain calculation](../apple/LoopFade.hpp) uses the nearest boundary
+in units of fade width. The fade spans the outer three game units, capped
+at half the distance from the centre to each face. It follows the original
+cylinder heights and the box's local axes and asymmetric vertical limits.
+For large regions the existing fire distance curve keeps the mixer from
+falling silent before the fade. Position, direction and wall occlusion
+still use the real source location.
+
+After building from the supported disc, run the following checks.
+
+```sh
+python3 tests/test_ambient.py
+python3 scripts/ambient_check.py
+```
+
+The probe uses disposable cards and the stage's own message lists. It
+compares a control with the ambient change disabled against stereo and
+spatial headphone runs. Each pass approaches the edge, leaves, returns
+five updates later, moves back toward the centre and leaves again.
+The checks compare player state, soldier counts, objectives, six random
+state words, trigger crossings, voice handles, completion events and
+close-range mixer gain. The box test covers both horizontal axes and
+both vertical faces.
+
+| Stage | Loops | Observed behavior before the change |
+| --- | ---: | --- |
+| On Track | 1 | The box could cut off early or stop abruptly depending on the face crossed. |
+| Clipping Their Wings | 4 | Three abrupt stops and one early cutoff. |
+| Enemy Mine | 3 | One abrupt stop and two early cutoffs. |
+| Under the Radar | 1 | The loop near the radio stopped abruptly. |
+
+All nine passed in both modes. The box and radio scripts sent event 117
+exactly once on each expected exit. Separate input replays through the
+opening duct and along the mine cart route measured the following
+bank gain values, before final output processing.
+
+| Scene | Previous build | Ambient fade |
+| --- | --- | --- |
+| Duct panel | 10,586 on update 302 | Zero on 302. Both removed the sound on 303. |
+| Mine cart | 8,353 on update 4,845 | Zero on 4,845. Both removed the sound on 4,846. |
+| Second distant mine loop | Zero throughout 354 updates | Peak gain 7,664 with the same lifetime. |
+
+The two fixed-step input replays matched the previous build on all 570
+duct and 7,200 cart updates. The comparison covered the recorded player
+state, health, weapon, ammunition, soldier counts, objectives, sound
+requests and removal times.
+
+For timing, the player reversed direction every 150 updates in the duct
+after the first 130 updates. On an M1, the tests alternated the previous
+build (112eea6) and the fade using the normal game clock, spatial audio
+and offscreen 3× Metal at 16:10. During seconds 12–45 of each run, all
+1,977 simulation ticks matched the 1,977 expected retraces. Presentation
+callbacks ran at 60 Hz with occasional repeated frames.
+
+| Duct route | Distinct fps | Repeats | p99 gap | Longest gap |
+| --- | ---: | ---: | ---: | ---: |
+| Before 1 | 59.879 | 4 | 16.761 ms | 42.349 ms |
+| Fade 1 | 59.697 | 10 | 17.067 ms | 38.994 ms |
+| Before 2 | 59.848 | 5 | 17.070 ms | 33.331 ms |
+| Fade 2 | 59.819 | 6 | 16.778 ms | 42.479 ms |
+| Before 3 | 59.485 | 17 | 17.724 ms | 122.621 ms |
+| Fade 3 | 59.939 | 2 | 16.785 ms | 33.366 ms |
+
+To check by ear, use the panel at the end of the first duct and listen
+through the transition. On the cart ride, listen for overlap between the
+two distant sources as the cart rounds the bend.
