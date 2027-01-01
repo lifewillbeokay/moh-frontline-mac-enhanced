@@ -13,7 +13,7 @@ path. A paused mission keeps the world wide, with the objectives centered.
 The four choices follow [Rising Sun Enhanced's display settings](https://github.com/lifewillbeokay/moh-rising-sun-mac-enhanced/blob/e110bbbbcc1f8c05c185b39d9c20ac55664eb706/docs/Playing.md#display).
 The camera, weapon, sky, sprite projections and scope mask build on
 [Frontline: Rewritten's Mac work](https://github.com/chocoguy/FrontlineRewritten/blob/5ca3f6afdb80f3cd696253ef735341c981674c01/docs/port/phase2-status.md#widescreen-rewritten-levels-only).
-The overlay enables these display changes independently. Both apps still
+The overlay enables these display changes independently. Both profiles still
 select Classic gameplay.
 
 ## Matching the camera to the picture

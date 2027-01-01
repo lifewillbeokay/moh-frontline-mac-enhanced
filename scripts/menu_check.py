@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 
-from game_probe import build
+from game_probe import build, skip_intro
 from overlay import replace_once
 from smoke import DISC, ROOT, RUNNER
 from verify import verify
@@ -83,7 +83,7 @@ def instrument(name, source):
             s_native[0].pressed |= NATIVE_ACTION_PAUSE;
 """,
         )
-    return replace_once(source, "if (!g_Shell.field_0x18EC) {", "if (false) {")
+    return skip_intro(source)
 
 
 def validate(log):

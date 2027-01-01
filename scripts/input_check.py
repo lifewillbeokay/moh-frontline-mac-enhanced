@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 import body_benchmark as body
-from game_probe import build
+from game_probe import build, skip_intro
 from overlay import replace_once
 from smoke import DISC, ROOT, RUNNER
 from verify import verify
@@ -84,7 +84,7 @@ static void TestDraw() {
 def instrument(name, source):
     if name == "Moh2":
         source = body.instrument(name, source, True)
-        source = replace_once(source, "if (!g_Shell.field_0x18EC) {", "if (false) {")
+        source = skip_intro(source)
         return replace_once(
             source,
             "    int clip = 0, reserve = 0;",

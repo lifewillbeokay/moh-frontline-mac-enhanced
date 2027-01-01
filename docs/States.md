@@ -43,7 +43,7 @@ There are no objective checkpoints or automatic death restores.
 
 ## Reproduction
 
-Build the apps first. The probe uses a separate signed test module, temporary
+Build the app first. The probe uses a separate signed test module, temporary
 slot A, synthetic inputs, a fixed random seed and single-tick updates. Its
 direct stage selection and forced timing are absent from the shipped module.
 

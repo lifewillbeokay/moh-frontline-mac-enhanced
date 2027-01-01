@@ -10,7 +10,7 @@ captain through the first objective and compare mission state with Classic.
 provides the model for a local build, separate profiles and familiar shortcuts.
 Its static recompilation tools target a different game. Frontline already has
 an Apple silicon source port with a Metal implementation of GameCube graphics.
-We build that pinned runtime locally, force Classic gameplay in both apps,
+We build that pinned runtime locally, force Classic gameplay in both profiles,
 and expose geometry acceleration, resolution, filtering, MSAA, campaign aspect and
 HUD placement separately.
 
@@ -71,12 +71,12 @@ uses neither its Windows executable nor its graphics backend.
 - **Consider further conveniences.** Prioritize save backups and broader
   game-state comparisons before persistent saves or high refresh.
   [In-memory states](States.md) already cover play within one stage.
-  Kyle also supports solo visits to the eight multiplayer maps, optional
-  film looks and camera blur. Those features can wait.
+  The eight multiplayer maps now support [bot matches](../README.md#multiplayer).
+  Optional film looks and camera blur can wait.
 
 ## Gameplay changes
 
-Classic is the comparison build. Both profiles use the original game rules
+Classic is the comparison profile. Both profiles use the original game rules
 selected by the upstream Classic mode. The project does not enable Rewritten's
 weapon, health or AI changes.
 

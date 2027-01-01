@@ -283,7 +283,7 @@ Frame replay and high-refresh motion interpolation stay off at both rates.
   original stays outside the mounted directory. Because an individual
   profile lacks the separate preferences file, the headless runner supplies
   the slot number from its directory entry. The game's original reader must
-  load the profile and accept its checksum. The apps use normal auto-load.
+  load the profile and accept its checksum. Both profiles use normal auto-load.
 
 ## Reading the results
 

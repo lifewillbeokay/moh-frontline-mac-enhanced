@@ -6,6 +6,7 @@ from pathlib import Path
 
 from audio import integrate_audio
 from bodies import integrate_bodies
+from bots import integrate_bots
 from captions import integrate_captions
 from companions import integrate_companions
 from enhancements import integrate_enhancements
@@ -253,6 +254,22 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     edit(app, '"Frontline Rewritten/Memory Card A"', 'Profile.title + "/Memory Card A"')
     edit(
         app,
+        "        guard FrontlineStart(disc, MemoryCard.folder()) else {",
+        """        let card = MemoryCard.folder()
+        let env = ProcessInfo.processInfo.environment
+        do {
+            try Profile.prepareCard(env["FRONTLINE_CARD_A"] ?? card)
+            try Profile.prepareCard(env["FRONTLINE_CARD_B"])
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "Frontline couldn’t open the memory card folder."
+            alert.runModal()
+            return false
+        }
+        guard FrontlineStart(disc, card) else {""",
+    )
+    edit(
+        app,
         "let candidates = [",
         """let candidates: [String?] = [
             Profile.installedDisc,""",
@@ -321,6 +338,20 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     integrate_rumble(edit, files, ROOT)
     integrate_particles(edit, files, ROOT)
     integrate_captions(edit, files, ROOT)
+    integrate_bots(edit, files, ROOT)
+    # Classic uses the same executable, with its original preferences and card.
+    for path, references in (
+        (app, 3), (keys, 1), (MAC + "Bindings.swift", 1),
+        ("apps/shared/SettingsKeys.swift", 2), ("apps/shared/PadBindings.swift", 2),
+    ):
+        source = files[path] if path in files else (BASE / path).read_text()
+        if source.count("UserDefaults.standard") != references:
+            raise ValueError(f"Review preference access in {path}")
+        files[path] = source.replace("UserDefaults.standard", "UserDefaults.frontline")
+    bindings = MAC + "Bindings.swift"
+    if files[bindings].count("UserDefaults = .standard") != 3:
+        raise ValueError("Review the keyboard binding preferences")
+    files[bindings] = files[bindings].replace("UserDefaults = .standard", "UserDefaults = .frontline")
     return files
 
 
