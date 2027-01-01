@@ -2,6 +2,16 @@
 // The host owns requests and snapshots, so a load cannot replay its own request.
 
 extern "C" bool EnhancedMissionEnabled();
+extern "C" void FEStateReindex();
+extern "C" void FEStateResumeTiming();
+extern "C" void FEStateAudioBoundary(bool);
+extern "C" bool FEStatePersistent();
+extern "C" int FEStateLevelID(int);
+extern "C" void FEStateSetStage(int);
+extern "C" void FEStateReady();
+extern "C" int FEStateTake();
+extern "C" int FEStateCompleted();
+extern "C" const char* FEStateMessage(int);
 extern "C" void FEStateLevel(bool);
 extern "C" int FEStateRequest();
 extern "C" int FEStateStamp(int);
@@ -36,8 +46,31 @@ struct Preferences {
     }
 };
 
+static int apply(int slot, bool load) {
+    Preferences prefs;
+    const bool disk = FEStatePersistent();
+    if (disk && load) FEStateAudioBoundary(true);
+    int result = FEStateTransfer(slot, load);
+    if (load && result == 1) {
+        if (disk) FEStateReindex();
+        prefs.apply();
+        if (disk) FEStateResumeTiming();
+    }
+    if (disk && load) FEStateAudioBoundary(false);
+    return result;
+}
+
+static void cold(int i) {
+    pending = retries = 0;
+    int result = apply(i, true);
+    if (!result) pending = -i - 1;
+    else StateNotice(result == 1 ? "State loaded" : FEStateMessage(result), result == 1);
+}
+
 static void point() {
     if (!enabled()) return;
+    const int finished = FEStateCompleted();
+    if (finished) StateNotice(finished == 1 ? "State saved" : FEStateMessage(finished), false);
     const int asked = FEStateRequest();
     if (asked) {
         pending = asked;
@@ -57,14 +90,17 @@ static void point() {
         StateNotice("Cannot save now", false);
         return;
     }
-    Preferences prefs;
-    const int result = FEStateTransfer(slot, load);
+    const int result = apply(slot, load);
     if (!result && ++retries < 30) {
         pending = command; // busy disc or helper, try the next completed frame
         return;
     }
     pending = retries = 0;
-    if (result == 1 && load) prefs.apply();
+    if (FEStatePersistent()) {
+        StateNotice(result == 1 ? (load ? "State loaded" : "Saving...") : FEStateMessage(result),
+                    result == 1 && load);
+        return;
+    }
     const char* message = slot ? (load ? "State loaded" : "State saved")
                                : (load ? "Quick loaded" : "Quick saved");
     StateNotice(result == 1 ? message : "State unavailable", result == 1 && load);

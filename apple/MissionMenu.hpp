@@ -13,6 +13,9 @@ extern bool EnhancedStageSave();
 extern void EnhancedConfirmRestore();
 
 extern "C" int FEStateStamp(int);
+extern "C" int FEStateLevelID(int);
+extern "C" int FEStateStatus(int);
+extern "C" bool FEStatePersistent();
 extern void SelectState(int slot, bool load);
 
 namespace mission {
@@ -224,7 +227,14 @@ inline void update() {
 inline void value(int i, char* buffer) {
     if (slots() && i < 6) {
         const int t = FEStateStamp(i);
-        if (t < 0) sprintf(buffer, "Empty");
+        const int code = FEStatePersistent() ? FEStateStatus(i) : 0;
+        if (code == -6) sprintf(buffer, "Saving...");
+        else if (code == -4) sprintf(buffer, "Old build");
+        else if (code == -10) sprintf(buffer, "Video mismatch");
+        else if (code < 0 && code != -2) sprintf(buffer, "Unavailable");
+        else if (t < 0) sprintf(buffer, "Empty");
+        else if (FEStatePersistent())
+            sprintf(buffer, "%d-%d   %02d:%02d", FEStateLevelID(i)/10, FEStateLevelID(i)%10, t/10000, t/100%100);
         else sprintf(buffer, "%02d:%02d:%02d", t / 10000, t / 100 % 100, t % 100);
     } else if (page == Controller && i < 6) {
         int n = EnhancedStickGet(i);
@@ -253,7 +263,7 @@ inline void draw(CFont* fallback) {
     if (page != Main) {
         font->SetColor(white);
         centered(320, columns() ? 100 : 169, screen().title);
-        if (page == States) centered(320, 207, "Cleared when you leave the stage");
+        if (page == States) centered(320, 207, FEStatePersistent() ? "Saved on this Mac" : "Cleared when you leave the stage");
         if (screen().layout == Layout::Confirm && fallback) {
             fallback->SetColor(CColor(127, 127, 127, 128));
             const char* warning = page == Overwrite ? "The previous state will be lost." :

@@ -4,7 +4,9 @@ namespace frozen {
 using namespace bodies;
 using bodies::Point;
 
+extern "C" void FEStateKeys(uint32_t*, id<MTLDepthStencilState>, id<MTLSamplerState>);
 struct Part {
+    uint32_t keys[4];
     id<MTLBuffer> geometry;
     id<MTLRenderPipelineState> pipeline;
     id<MTLDepthStencilState> depth;
@@ -17,7 +19,9 @@ struct Part {
     unsigned vertices, indices, kind;
 };
 
+#include "StatePixels.hpp"
 struct Pose {
+    bool restored = false;
     Point root;
     float radius2 = 0;
     unsigned parts = 0, bytes = 0, mask = 0, expected = 3;
@@ -35,7 +39,7 @@ struct Pose {
             const Part& a = data[i];
             const Part& b = p.data[i];
             if (a.kind != b.kind || a.vertices != b.vertices || a.indices != b.indices ||
-                a.texture != b.texture)
+                (a.texture != b.texture && (!p.restored || !samePixels(a.texture, b.texture))))
                 return false;
             auto* v = static_cast<const MeshVertex*>(a.geometry.contents);
             auto* w = static_cast<const MeshVertex*>(b.geometry.contents);
@@ -151,6 +155,7 @@ bool capture(Pose& pose, unsigned kind, const Mesh& mesh, id<MTLBuffer> buffer, 
     part.kind = kind;
     part.vertices = mesh.numVertices;
     part.indices = mesh.numIndices;
+    FEStateKeys(part.keys, px.depth, px.samplers[0]);
     part.pipeline = px.pipeline;
     part.depth = px.depth;
     part.cull = px.cull;
