@@ -29,12 +29,14 @@ CVector3 FireSource() {
 static void TestBoundary() {
     auto* p = g_scene.GetPlayer(0);
     if (!p || testTick < 110) return;
+    const bool compound = g_Shell.Get_currentMission() == 3;
     if (testTick == 110) {
+        const char* name = compound ? "PlaySoundLoop" : "PlaySoundLoop_1_3_Fire";
         for (int i = 0; i < g_pNumTriggers; ++i) {
             auto* o = g_pTriggerObjects[i].m_object;
-            if (!o || !o->m_class || strcmp(o->m_class->m_name, "PlaySoundLoop_1_3_Fire")) continue;
+            if (!o || !o->m_class || strcmp(o->m_class->m_name, name)) continue;
             testFire = o;
-            BSSendMessage(103, o, o->m_trigger, p->m_pScriptObject, nullptr);
+            if (!compound) BSSendMessage(103, o, o->m_trigger, p->m_pScriptObject, nullptr);
             break;
         }
     }
@@ -42,17 +44,19 @@ static void TestBoundary() {
     auto* trigger = testFire->m_trigger;
     auto* center = trigger->m_data->m_position;
     const int n = (testTick - 110) % 240;
-    const float radius = g_Shell.Get_currentStage() == 3 ? 4.f : 5.f;
+    const float radius = compound ? 10.f : g_Shell.Get_currentStage() == 3 ? 4.f : 5.f;
     float gap = -2.f;
     if (n < 30) gap = 4.f;
     else if (n >= 100 && n < 121) gap = 1.5f;
     else if (n >= 155) gap = (n - 154) * 0.05f;
+    else if (compound) gap = n < 50 || n >= 121 ? -7.f : (n - 100) * .1f;
     fireDistance = radius + gap;
     CVector3 virtualPlayer(center[0] - fireDistance, center[1], center[2] - 0.5f);
     const bool inside = IsPointInTrigger(virtualPlayer, trigger);
     if (inside != insideFire) {
         fprintf(stderr, "[boundary] %d %d\n", testTick, inside);
-        BSSendMessage(inside ? 66 : 67, testFire, trigger, p->m_pScriptObject, nullptr);
+        extern void CrossFire(TriggerObject_struct*, BSObject*, bool);
+        CrossFire(trigger, p->m_pScriptObject, inside);
     }
     insideFire = inside;
 }
@@ -65,13 +69,20 @@ TRACE = r"""
 """
 BANK = r"""
         extern int testTick;
-        if (voice->bank == 4 && voice->patch == 39 && d->vol != d->in[2])
+        if (voice->bank == 4 && (voice->patch == 39 || voice->patch == 69))
             fprintf(stderr, "[fire] %d %d %d %d\n", testTick, d->in[2], d->in[3],
                     d->originIndex ? mixer::worldAudio.entries[d->originIndex - 1].point.elevation : 0);
 """
 
 
 def instrument(name: str, source: str, realtime: bool = False) -> str:
+    if name == "proxtrig":
+        return source + """
+void CrossFire(TriggerObject_struct* trigger, BSObject* player, bool inside) {
+    const auto* data = Data(trigger);
+    SendMessages(inside ? data->m_playerEnter : data->m_playerLeave, trigger, player->m_gameObject);
+}
+"""
     if name == "bsbifunc":
         # Control module alone. Keep Enhanced and headphone routing identical.
         return replace_once(source, "const bool fire = bank == 446", "const bool fire = false && bank == 446")
@@ -84,7 +95,7 @@ def instrument(name: str, source: str, realtime: bool = False) -> str:
         anchor = "            rec->m_data[rec->m_azimuthIndex] = GetAzimuth(rec->m_position, Listener(rec->m_position));"
         source = replace_once(source, anchor,
                               "            if (testFire && rec->m_object == testFire) rec->m_position = FireSource();\n" + anchor)
-        anchor = "            rec->m_data[rec->m_volumeIndex] = (int)(256.0f * (rec->m_volumeScale * Length(dx, dy, dz)));"
+        anchor = "            rec->m_data[rec->m_volumeIndex] = (int)(256.f * fire.mixerDistance(distance, rec->m_volumeScale));"
         return source if realtime else replace_once(source, anchor, anchor + TRACE)
     if name == "ea/snd/saemsbnk.c":
         anchor = "        voice = &sndgs.voices[v];"
@@ -105,28 +116,40 @@ static void TestPlayer() {
     return source
 
 
-def check(log: str, control: bool) -> None:
+def check(log: str, control: bool, compound: bool) -> None:
     rows = [tuple(map(int, r.split())) for r in re.findall(r"^\[fade\] (.+)$", log, re.M)]
     samples = {row[0]: row[1:] for row in rows}
     if len(rows) != len(samples):
         raise ValueError("Multiple fire voices at one update")
+    peak = 20000 if compound else 30000
     if control:
-        if samples[210][1] != 30000 or 211 in samples or 266 in samples:
+        if samples[210][1] != peak or 211 in samples or 266 in samples:
             raise ValueError("Expected the original stop at both exits")
         return
     if len({samples[i][0] for i in range(141, 326)}) != 1 or 326 in samples:
         raise ValueError("Interrupted loop, duplicate start or missed release")
     attack = [samples[i][1] for i in range(141, 153)]
     departure = [samples[i][1] for i in range(265, 326)]
-    if not (0 < attack[0] < attack[-1] == 30000 and attack == sorted(set(attack))):
+    if not (0 < attack[0] < attack[-1] == peak and attack == sorted(set(attack))):
         raise ValueError("Missing fire attack")
-    if not (samples[222][1] == samples[231][1] == 15000 < samples[232][1]):
+    if not (samples[222][1] == samples[231][1] == peak // 2 < samples[232][1]):
         raise ValueError("Expected half gain and continuous re-entry")
-    if departure != sorted(departure, reverse=True) or departure[30] != 15000 or departure[-1]:
+    if departure != sorted(departure, reverse=True) or departure[30] != peak // 2 or departure[-1]:
         raise ValueError("Missing distance fade")
+    check_bank(log, compound)
+
+
+def check_bank(log: str, compound: bool) -> None:
     bank = [tuple(map(int, r.split())) for r in re.findall(r"^\[fire\] (.+)$", log, re.M)]
     gains = [gain for tick, gain, _, _ in bank if 266 <= tick <= 325]
-    if len(gains) < 20 or gains[0] <= 10000 or gains[-1] >= 300 or gains != sorted(gains, reverse=True):
+    if compound:
+        # The legacy distance curve silences this fire before the trigger.
+        # Check the actual voice near the edge, independent of the envelope.
+        edge = [gain for tick, gain, _, _ in bank if 200 <= tick < 210]
+        if not edge or min(edge) <= 0:
+            raise ValueError("Fire went silent inside its cylinder")
+    minimum = 1000 if compound else 10000
+    if len(gains) < 20 or gains[0] <= minimum or gains[-1] >= 300 or gains != sorted(gains, reverse=True):
         raise ValueError("Fade did not reach the bank voice")
     # Both stereo and headphones now need the world position to resolve doors.
     if not any(angle for _, _, angle, _ in bank) or not any(h for _, _, _, h in bank):
@@ -134,14 +157,14 @@ def check(log: str, control: bool) -> None:
 
 
 def replay(directory: Path, stage: str, spatial: bool, control: bool) -> tuple[list[str], list[str], list[str]]:
-    units = ["input", "Moh2", "sound", "soundschedule", "ea/snd/saemsbnk.c"]
+    units = ["input", "Moh2", "proxtrig", "sound", "soundschedule", "ea/snd/saemsbnk.c"]
     if control:
         units.append("bsbifunc")
     module = build(directory, units, instrument)
     trace = state_check.run(module, stage, 0, spatial=spatial, duration=17)
     suffix = "-spatial" if spatial else ""
     log = (directory / f"{stage}-0-1{suffix}.log").read_text(errors="replace")
-    check(log, control)
+    check(log, control, stage == "3_1")
     rng = re.findall(r"^\[rng\] (.+)$", log, re.M)
     crossings = re.findall(r"^\[boundary\] (.+)$", log, re.M)
     if min(len(trace), len(rng)) < 600 or len(crossings) < 8:
@@ -150,7 +173,7 @@ def replay(directory: Path, stage: str, spatial: bool, control: bool) -> tuple[l
 
 
 def timing(directory: Path, stage: str, control: bool) -> None:
-    units = ["input", "Moh2", "sound", "soundschedule"]
+    units = ["input", "Moh2", "proxtrig", "sound", "soundschedule"]
     if control:
         units.append("bsbifunc")
     module = build(directory, units, lambda name, s: instrument(name, s, realtime=True))
@@ -170,7 +193,7 @@ def timing(directory: Path, stage: str, control: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timing", action="store_true", help="Measure both paths at 3× with the normal game clock")
-    parser.add_argument("--stage", choices=("1_3", "1_4"), default="1_4")
+    parser.add_argument("--stage", choices=("1_3", "1_4", "3_1"), default="1_4")
     args = parser.parse_args()
     verify(DISC)
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:

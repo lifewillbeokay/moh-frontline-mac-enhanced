@@ -9,11 +9,43 @@ CHECK = r"""
 #include <cassert>
 
 int main() {
+    const uint32_t single[] = {1, 67};
+    const uint32_t compound[] = {2, 51, 67};
+    const uint32_t reordered[] = {3, 67, 51, 52};
+    const uint32_t enter[] = {2, 52, 66};
+    const uint32_t empty[] = {0, 67};
+    assert(FireFade::stopsOnExit(single));
+    assert(FireFade::stopsOnExit(compound));
+    assert(FireFade::stopsOnExit(reordered));
+    assert(!FireFade::stopsOnExit(enter));
+    assert(!FireFade::stopsOnExit(empty));
+    assert(!FireFade::stopsOnExit(nullptr));
+
     FireFade f;
     f.radius = 4;
     f.top = 2;
     f.bottom = -5;
     f.peak = 30000;
+    // Short cylinders keep their original distance loss. For a large
+    // fire the bank must stay audible until the envelope releases it.
+    assert(f.mixerDistance(7, 10) == 70);
+    FireFade large = f;
+    large.radius = 10;
+    assert(large.mixerDistance(3, 10) == 30);
+    assert(large.mixerDistance(5, 10) == 50);
+    assert(large.mixerDistance(12, 5) == 60);
+    float previous = 50;
+    for (int i = 1; i <= 80; ++i) {
+        float next = large.mixerDistance(5 + i * .1f, 10);
+        assert(next > previous && next < 85);
+        previous = next;
+    }
+    large.radius = -1;
+    assert(large.mixerDistance(10, 10) == 100);
+    large.leaving = true;
+    large.phase = FireFade::full;
+    assert(large.advance(24, 0, 0, 0) == 0 && large.finished());
+
     int gain = 0;
     for (int n = 1; n <= 12; ++n) {
         int next = f.advance(1, 3, 0, 0);

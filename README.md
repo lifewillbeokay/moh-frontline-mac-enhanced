@@ -258,11 +258,12 @@ through, and a solid object can block it even if it looks thin.
 
 ### Fire sounds in Enhanced
 
-Walk up to a burning truck in *Eye of the Storm* or *A Chance Meeting*,
-then sidestep away. Once the fire has started, its crackle carries up to
-three game units past the original sound boundary. It gets quieter as you
-move away. Stepping back during the fade brings the same loop back up.
-This works with or without spatial audio. [Fire tests](docs/Validation.md#fire-loops)
+Walk away from a burning truck in *Eye of the Storm* or *A Chance
+Meeting*, or from the fire in stage 3-1. Once the loop starts, the
+crackle fades as you leave and can carry up to three game units past
+the original boundary. Step back during the fade and the same loop
+picks up again. This works with stereo and spatial headphones.
+[Fire tests](docs/Validation.md#fire-loops)
 
 ### Save states in Enhanced
 
