@@ -231,6 +231,18 @@ The game uses the camera for orientation. Physical head tracking is
 off. Music, reverb, stereo tracks and lines without a position keep
 their usual mix. See the [directional tests](docs/Validation.md#spatial-audio).
 
+### Sound through walls and doors
+
+In Enhanced single-player, a wall, floor or closed door between you and a
+sound makes it quieter and duller. Try listening to footsteps on the other
+side of a door, then opening it. This works in stereo with **Spatial audio**
+on or off. Your own footsteps, music and menu sounds stay clear. Enemy
+hearing follows the original game rules.
+
+The [occlusion check](docs/Validation.md#audio-occlusion) uses the game's
+collision geometry. A visible surface without collision can let sound
+through, and a solid object can block it even if it looks thin.
+
 ### Fire sounds in Enhanced
 
 Walk up to a burning truck in *Eye of the Storm* or *A Chance Meeting*,

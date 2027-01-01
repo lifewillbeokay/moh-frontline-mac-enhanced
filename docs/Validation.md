@@ -696,6 +696,65 @@ reused 98 blocks in 2,400 reads. Enhanced reused zero and completed
 limiting and zero output samples reached the 16-bit limits. Combat and
 timing vary between runs. This check runs without a physical output device.
 
+### Audio occlusion
+
+Enhanced single-player checks the straight path from the camera to a
+positioned mono source. [The game thread](../apple/SoundPath.hpp) tests
+world geometry and solid props at their current transforms, trimming 8 cm
+off each end to avoid the emitting surface. It asks for no contacts.
+It checks new positions immediately and revisits a quarter of the bank
+slots per frame. Each result belongs to a particular voice handle and
+position. No collision queries run on the audio worker.
+
+[The filter](../apple/Muffle.hpp) reduces the direct signal before the
+stereo or headphone mix. A new obstructed sound starts filtered. A
+continuing sound crossfades over 640 samples (20 ms) when its path
+changes. Reverb keeps the original signal. A single blocked path gets
+one filter regardless of thickness or material. This doesn't simulate
+echoes or sound traveling around corners.
+
+After building on Apple silicon, run
+
+```sh
+python3 -m unittest discover -s tests -p test_occlusion.py -v
+python3 scripts/spatial_check.py
+python3 scripts/occlusion_check.py
+python3 scripts/occlusion_check.py --timing
+```
+
+- The direct signal measured −7.99 dB at 125 Hz and −21.94 dB at 8 kHz
+  relative to bypass. The synthetic checks cover software mixer block
+  splits, hardware channel reuse, unchanged auxiliary sends and decoder
+  state, and exact bypass at the end of a fade.
+- The manor probe checks an open path, a wall and both directions
+  through a floor. It moves an actual door collision volume clear of
+  the ray, restores it and checks disabled collision. Only the disposable
+  test module moves that volume.
+- The manor and bunker replays use fixed inputs and RNG seeds. A test-only
+  control bypasses the ray queries. Both runs include injected footstep
+  and loud noise events through the game's normal hearing rules. Compare
+  player state, ammo, objectives, soldier positions, random state, sound
+  propagation and each AI recipient, loudness and reaction delay. The
+  disguise suppresses footstep alerts in the manor.
+  The two stages matched over 1,200 updates, 4,196 soldier positions and
+  20 hearing events including nine footstep alerts.
+- For frame timing, run the manor with the normal game clock, headphones,
+  persistent bodies and offscreen Metal at 2160 × 1344. Measure seconds
+  10–40 of each run. Two local pairs on M1 gave the results below. The
+  second pair ran in reverse order with timing around the collision calls.
+
+| Run | Distinct fps | Game speed | 99th percentile gap | Worst gap |
+| --- | ---: | ---: | ---: | ---: |
+| Bypass | 59.47 | 100.00% | 16.85 ms | 117.22 ms |
+| Occlusion | 58.97 | 100.00% | 24.08 ms | 94.76 ms |
+| Occlusion with timing | 59.47 | 100.00% | 18.75 ms | 105.48 ms |
+| Bypass with timing | 59.17 | 100.00% | 25.57 ms | 119.22 ms |
+
+The normal collision checks totaled 0.029 ms at the median and 0.115 ms
+at the 99th percentile across 700 active frames. Both paths had occasional
+stalls. These runs show normal simulation speed and variable presentation
+near the 60 Hz target. They do not establish a locked 60 fps.
+
 ### Spatial audio
 
 Enhanced passes each positioned mono AX voice’s azimuth to the Mac mixer

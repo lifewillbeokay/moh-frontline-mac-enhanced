@@ -105,7 +105,7 @@ static void TestPlayer() {
     return source
 
 
-def check(log: str, control: bool, spatial: bool) -> None:
+def check(log: str, control: bool) -> None:
     rows = [tuple(map(int, r.split())) for r in re.findall(r"^\[fade\] (.+)$", log, re.M)]
     samples = {row[0]: row[1:] for row in rows}
     if len(rows) != len(samples):
@@ -128,7 +128,8 @@ def check(log: str, control: bool, spatial: bool) -> None:
     gains = [gain for tick, gain, _, _ in bank if 266 <= tick <= 325]
     if len(gains) < 20 or gains[0] <= 10000 or gains[-1] >= 300 or gains != sorted(gains, reverse=True):
         raise ValueError("Fade did not reach the bank voice")
-    if not any(angle for _, _, angle, _ in bank) or any(h for _, _, _, h in bank) != spatial:
+    # Both stereo and headphones now need the world position to resolve doors.
+    if not any(angle for _, _, angle, _ in bank) or not any(h for _, _, _, h in bank):
         raise ValueError("Unexpected fire direction or elevation")
 
 
@@ -140,7 +141,7 @@ def replay(directory: Path, stage: str, spatial: bool, control: bool) -> tuple[l
     trace = state_check.run(module, stage, 0, spatial=spatial, duration=17)
     suffix = "-spatial" if spatial else ""
     log = (directory / f"{stage}-0-1{suffix}.log").read_text(errors="replace")
-    check(log, control, spatial)
+    check(log, control)
     rng = re.findall(r"^\[rng\] (.+)$", log, re.M)
     crossings = re.findall(r"^\[boundary\] (.+)$", log, re.M)
     if min(len(trace), len(rng)) < 600 or len(crossings) < 8:

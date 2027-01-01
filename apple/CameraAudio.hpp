@@ -10,6 +10,7 @@ namespace mixer {
 struct Origin {
     float x, y, z;
     int16_t elevation; // original height, or zero for a non-positional event
+    bool blocked{};
 };
 
 struct Bearing {

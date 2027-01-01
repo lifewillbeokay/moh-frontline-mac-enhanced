@@ -8,6 +8,8 @@ def integrate_dialogue(files: Sources) -> None:
     driver = snd + "snddrv.c"
     mix = snd + "smixer.c"
     files.install("FrontlineDecompiled/include/ea/snd/", "CameraAudio.hpp", "BankPosition.hpp")
+    files.install("FrontlineDecompiled/include/ea/snd/", "Muffle.hpp")
+    files.install("platform/src/", "Muffle.hpp")
     block = (APPLE / "SoftwareBlock.hpp").read_text()
     files["FrontlineDecompiled/include/ea/snd/SoftwareBlock.hpp"] = block
     files["platform/src/SoftwareBlock.hpp"] = block
@@ -64,6 +66,16 @@ static void PrepareSoftwareMix() {
     files.edit(mix, "SNDMIX sndmix;", """#include "ea/snd/SoftwareBlock.hpp"
 extern mixer::SoftwareBlock softwareBlock;
 SNDMIX sndmix;""")
+    # Filter just the resampled dry signal. Keep the original wet buffer,
+    # ramps, stop callback and decoder state for both software mix paths.
+    files.after(mix, 'extern "C" void MIX_play(int voice) {',
+                '\n    if (unsigned(voice) < mixer::SoftwareBlock::slots) softwareBlock.filters[voice] = {};')
+    files.before(mix, "    for (i = 0; i < sndmix.numOutputs; i++) {\n        if (mv->dryCur[i] != mv->dry[i])",
+                 "    auto* dry = softwareBlock.dry(int(mv - sndmix.voices), sndmix.buf[1], 16);\n")
+    files.after(mix, "            mv->last = sndmix.buf[1][got - 1];",
+                "\n            auto* dry = softwareBlock.dry(v, sndmix.buf[1], got);")
+    for call in ("MIXI_interpolatemix(mv->dryCur[i], mv->dry[i]", "sndmix.mix(16", "sndmix.mix(got"):
+        files.edit(mix, f"{call}, sndmix.buf[1], sndmix.out[i]", f"{call}, dry, sndmix.out[i]")
     files.before(mix, "        int start;\n        int left;",
                   '        softwareBlock.before(v, sndmix.out);\n')
     files.before(mix, "    }\n    if (sndmix.postmix != NULL) {",

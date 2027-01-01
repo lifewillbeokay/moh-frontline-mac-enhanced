@@ -21,13 +21,15 @@ def integrate_elevation(files: Sources) -> None:
 int AEMS_UpdateEvent(void*, int, mixer::Origin origin = {});""")
     files.edit(interface, "int AEMS_SendEvent(void*);",
                 "int AEMS_SendEvent(void*, mixer::Origin origin = {});")
+    files.install(game, "SoundPath.hpp")
     files.edit(sound, "static inline int SendEvent(int* event) {", """#include "ea/snd/SoftwareBlock.hpp"
-extern "C" bool EnhancedSpatialActive();
+#include "SoundPath.hpp"
+extern "C" bool EnhancedMissionEnabled();
 int BeginAtPosition(void*, mixer::Origin);
 int UpdateAtPosition(int, void*, mixer::Origin);
 
 mixer::Origin SoundOrigin(const CVector3& source) {
-    if (!EnhancedSpatialActive() || g_bInMultiplayerMode ||
+    if (!EnhancedMissionEnabled() || g_bInMultiplayerMode ||
         g_Shell.GetSoundModeValue() == SOUNDMODE_MONO) return {};
     const auto* player = g_scene.GetPlayer(0);
     if (!player) return {};
@@ -37,7 +39,8 @@ mixer::Origin SoundOrigin(const CVector3& source) {
     if (!isfinite(horizontal) || !isfinite(z) || (horizontal < 0.01f && fabsf(z) < 0.01f))
         return {};
     s16 angle = (s16)roundf(atan2f(z, horizontal) * 5729.57795f);
-    return {source.x, source.y, source.z, angle ? angle : mixer::levelSource};
+    const bool blocked = (g_uiGameState & GAMESTATE_IN_LEVEL) && acoustics::blocked(ear, source, g_scene);
+    return {source.x, source.y, source.z, angle ? angle : mixer::levelSource, blocked};
 }
 
 static inline int SendEvent(int* event, mixer::Origin origin = {}) {""")
@@ -88,10 +91,10 @@ static inline int SendEvent(int* event, mixer::Origin origin = {}) {""")
 
     script = game + "bsbifunc.cpp"
     files.before(script, "void BIFunc_AEMSEvent(int** sp, void* self) {",
-                  'extern "C" bool EnhancedSpatialActive();\n')
+                 'extern "C" bool EnhancedMissionEnabled();\n')
     files.edit(script, "    switch (mode) {\n    case 0:\n        handle = AEMS_SendEvent(data);",
                 """    mixer::Origin origin{};
-    if (positional && mode >= 0 && mode <= 2 && EnhancedSpatialActive() && !g_bInMultiplayerMode) {
+    if (positional && mode >= 0 && mode <= 2 && EnhancedMissionEnabled() && !g_bInMultiplayerMode) {
         CVector3 source;
         if (self) ((ISceneNode*)self)->GetPosition(source);
         else source = pos;
@@ -106,14 +109,14 @@ static inline int SendEvent(int* event, mixer::Origin origin = {}) {""")
                 "        handle = AEMS_UpdateEvent(data, eventHandle, origin);")
     schedule = game + "soundschedule.cpp"
     files.edit(schedule, "    /* 0x8C */ SoundScheduleRegistrationRecord* m_next;",
-                ("    s16 elevation; // in native padding, refreshed with the azimuth\n"
-         "    mixer::Origin origin() const { return {m_position.x, m_position.y, m_position.z, elevation}; }\n"
+                ("    bool blocked;\n    s16 elevation; // in native padding, refreshed with the azimuth\n"
+         "    mixer::Origin origin() const { return {m_position.x, m_position.y, m_position.z, elevation, blocked}; }\n"
          "    /* 0x8C */ SoundScheduleRegistrationRecord* m_next;"))
     for anchor, pos in (("rec->m_data[rec->m_azimuthIndex] = azimuth;", "pos"),
                         ("rec->m_data[rec->m_azimuthIndex] = GetAzimuth(rec->m_position, Listener(rec->m_position));", "rec->m_position")):
-        exclude = "rec->m_node == g_scene.GetPlayer(0) ? 0 : " if pos == "pos" else ""
+        exclude = "rec->m_node == g_scene.GetPlayer(0) ? mixer::Origin{} : " if pos == "pos" else ""
         extra = "\n            rec->m_position = pos;" if pos == "pos" else ""
-        files.edit(schedule, anchor, anchor + extra + f"\n            rec->elevation = {exclude}SoundOrigin({pos}).elevation;")
+        files.edit(schedule, anchor, anchor + extra + f"\n            auto point = {exclude}SoundOrigin({pos});\n            rec->elevation = point.elevation;\n            rec->blocked = point.blocked;")
     files.edit(schedule, "AEMS_UpdateEvent(rec->m_data, rec->m_handle)",
                 "AEMS_UpdateEvent(rec->m_data, rec->m_handle, rec->origin())")
 
@@ -155,8 +158,9 @@ int {elevated}({args}, mixer::Origin origin) {{""")
 """)
     files.edit(sound, "void SoundSync() {\n    AEMS_Update();", """void SoundSync() {
     AEMS_Update();
-    if ((g_uiGameState & GAMESTATE_IN_LEVEL) && EnhancedSpatialActive() && !g_bInMultiplayerMode) {
+    if ((g_uiGameState & GAMESTATE_IN_LEVEL) && EnhancedMissionEnabled() && !g_bInMultiplayerMode) {
         if (const auto* listener = g_scene.GetPlayer(0)) {
+            acoustics::refresh(listener->m_camera.m_localToWorld.m[3], g_scene);
             extern void UpdateSoundCamera(const float camera[4][4]);
             SNDSYS_entercritical();
             UpdateSoundCamera(listener->m_camera.m_localToWorld.m);
@@ -165,7 +169,8 @@ int {elevated}({args}, mixer::Origin origin) {{""")
     }""")
     anchor = "    gAEMSAmbientTrackEvent[4] = distance;\n    SNDSYS_entercritical();\n"
     files.edit(sound, anchor + "    int result = SNDAEMS_updateevent(g_hAEMSAmbientTrack, gAEMSAmbientTrackEvent);",
-                (anchor +
-         """    auto origin = g_ambientSourceOnPlayer ? mixer::Origin{} : SoundOrigin(g_ambientSourcePos);
+               """    gAEMSAmbientTrackEvent[4] = distance;
+    auto origin = g_ambientSourceOnPlayer ? mixer::Origin{} : SoundOrigin(g_ambientSourcePos);
+    SNDSYS_entercritical();
     int result = origin.elevation ? UpdateAtPosition(g_hAEMSAmbientTrack, gAEMSAmbientTrackEvent, origin)
-                                  : SNDAEMS_updateevent(g_hAEMSAmbientTrack, gAEMSAmbientTrackEvent);"""))
+                                  : SNDAEMS_updateevent(g_hAEMSAmbientTrack, gAEMSAmbientTrackEvent);""")

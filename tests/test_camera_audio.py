@@ -39,6 +39,11 @@ extern "C" void EnhancedDirection(AXVPB* ax, u16 angle, bool placed) {
     ax->angle = angle;
 }
 extern "C" void EnhancedElevation(AXVPB* ax, s16 height) { ax->height = height; }
+mixer::SoftwareBlock softwareBlock;
+mixer::Muffle filter;
+bool spatial = true;
+bool EnhancedSpatialActive() { return spatial; }
+extern "C" void EnhancedOcclusion(AXVPB*, int handle, bool blocked) { filter.set(handle, blocked); }
 #include "BankPosition.hpp"
 
 int main() {
@@ -46,6 +51,7 @@ int main() {
     float base[4][4] = {{1,0,0}, {0,1,0}, {0,0,1}, {5,10,1}};
     float turn[4][4] = {{0,-1,0}, {1,0,0}, {0,0,1}, {5,10,1}};
     mixer::Origin front{5,20,1,mixer::levelSource}, right{15,10,1,mixer::levelSource};
+    front.blocked = right.blocked = true;
     auto id = w.store(0, 10, front);
     auto next = w.store(0, 11, right);
     assert(id && next && id != next && !w.find(id,11));
@@ -62,6 +68,11 @@ int main() {
     BankPosition(1,next);
     assert(channel.positioned && channel.angle == 0 && channel.height == 0);
     assert(sources[0].handle == 28 && sources[0].angle == 16384);
+    assert(filter.blocked && softwareBlock.filters[0].blocked);
+    // A bank poll mustn't reinstate an old obstruction after the door opens.
+    w.voices[0].point.blocked = false;
+    BankPosition(0,id);
+    assert(!filter.blocked);
     UpdateSoundCamera(turn);
     assert(channel.angle == 49152 && sources[0].angle == 0);
     // Movement and crouch change the direction even at constant yaw.
@@ -75,7 +86,7 @@ int main() {
     // A moving emitter updates in place. Another event must not hijack it.
     assert(w.store(id, 10, {5,10,1,9000}) == id);
     BankPosition(0,id);
-    assert(channel.height == 9000);
+    assert(channel.height == 9000 && !filter.blocked);
     w.release(id,10);
     auto again = w.store(0,12,right);
     assert(again == id && !w.find(id,10));
@@ -87,10 +98,15 @@ int main() {
     UpdateSoundCamera(turn);
     assert(!channel.positioned && !w.voices[0].point.elevation);
     BankPosition(0,again);
-    assert(channel.positioned);
+    assert(channel.positioned && filter.blocked);
     BankPosition(0,0);
     UpdateSoundCamera(base);
-    assert(!channel.positioned && !channel.height);
+    assert(!channel.positioned && !channel.height && !filter.blocked);
+    spatial = false;
+    bank[0].handle = 32;
+    BankPosition(0,again);
+    assert(filter.blocked && !channel.positioned && !channel.height);
+    BankPosition(0,0);
     bank[1].state = 0;
     UpdateSoundCamera(turn);
     assert(!w.voices[1].point.elevation);
