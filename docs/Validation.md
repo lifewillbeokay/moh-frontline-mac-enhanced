@@ -12,6 +12,13 @@ python3 -m unittest discover -s tests -v
 python3 scripts/check_tree.py
 ```
 
+Run `ruff check` and `mypy` from the same directory for the Python scripts
+and tests. [Ruff](https://docs.astral.sh/ruff/rules/complex-structure/)
+flags functions with cyclomatic complexity above 10 or
+[more than 12 branches](https://docs.astral.sh/ruff/rules/too-many-branches/).
+Mypy runs in strict mode. Only the optional transcription libraries can
+lack type information. These checks were tested with Ruff 0.17.8 and mypy 2.5.0.
+
 The standalone tests use synthetic data. They compile the Swift picture and
 FPS logic, C++ mouse and stick multipliers, viewport calculations and frame
 selection. The stick test checks all 65,536 signed axis pairs in ordinary,

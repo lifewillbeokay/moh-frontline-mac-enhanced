@@ -1,23 +1,21 @@
 """Check actual English voice callbacks in a private module on a temporary card."""
+
 import argparse
-import os
 import re
-import subprocess
-import tempfile
+from pathlib import Path
 
 from benchmark import measure
 from body_benchmark import STATE
-from game_probe import build
+from game_probe import DISC, ROOT, build, run_probe
 from mission_check import instrument as mission
-from overlay import replace_once
-from smoke import ROOT, RUNNER, DISC
+from sources import replace_once
 from state_check import instrument as fixed
 from verify import verify
 
 CHECK = ROOT / "caption-check"
 
 
-def probe(name, source, timing=False):
+def probe(name: str, source: str, timing: bool = False) -> str:
     if name == "pumhandler":
         return '#include <stdio.h>\n' + replace_once(
             source, "    if (added) captions::draw(m_pSubtitleFont);",
@@ -44,28 +42,16 @@ def probe(name, source, timing=False):
     LoadTheGame();""")
 
 
-def run(module, stage, enabled, timing=False, aspect="16:10"):
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("FRONTLINE_", "FE_", "PROBE_"))}
+def run(module: Path, stage: str, enabled: bool, timing: bool = False, aspect: str = '16:10') -> list[str]:
     seconds = 34 if timing else (28 if stage == "6_2" else 12)
     path = CHECK / f"{stage}-{int(enabled)}-{int(timing)}.log"
-    with tempfile.TemporaryDirectory(dir=CHECK) as card, path.open("w") as log:
-        env.update(FRONTLINE_GAME_IMAGE=str(module), FRONTLINE_CARD_A=card,
-                   FRONTLINE_MODE="classic", FRONTLINE_RENDERER="modern",
-                   FRONTLINE_RESOLUTION="1440" if timing else "480",
-                   FRONTLINE_MSAA="1", FRONTLINE_WIDESCREEN=aspect, FE_SMOKE="1",
-                   FE_MISSION="1", PROBE_MAP=stage, PROBE_LOADS="0")
-        if enabled:
-            env["PROBE_TEXT"] = "1"
-        if timing:
-            env.update(FRONTLINE_PERF="1", FE_BENCHMARK="1", FRONTLINE_HFR_RATE="60",
-                       FRONTLINE_OFFSCREEN_SIZE="2560x1600")
-        inputs = "13:@FORWARD+6,20:@FIRE+0.25,21:@FORWARD+3" if timing else ""
-        subprocess.run([RUNNER, DISC, str(seconds), "-", inputs], check=True,
-                       timeout=seconds + 35, env=env, stdout=log, stderr=subprocess.STDOUT)
-        if os.listdir(card):
-            raise ValueError("Unexpected save file")
-    trace = path.read_text(errors="replace")
+    inputs = "13:@FORWARD+6,20:@FIRE+0.25,21:@FORWARD+3" if timing else ""
+    perf = dict(FRONTLINE_PERF="1", FE_BENCHMARK="1", FRONTLINE_HFR_RATE="60",
+                FRONTLINE_RESOLUTION="1440", FRONTLINE_OFFSCREEN_SIZE="2560x1600")
+    trace = run_probe(module, path, seconds, timeout=seconds + 35, inputs=inputs,
+                      options=dict(
+                          FRONTLINE_WIDESCREEN=aspect, FE_MISSION=1, PROBE_MAP=stage, PROBE_LOADS=0,
+                          PROBE_TEXT=1 if enabled else None, **(perf if timing else {})))
     if f"[test] level 0 {stage.replace('_', ' ')} difficulty" not in trace:
         raise ValueError("Wrong stage")
     events = re.findall(r"\[caption\] patch=(\d+) page=(\d+) time=(\S+)", trace)
@@ -81,7 +67,7 @@ def run(module, stage, enabled, timing=False, aspect="16:10"):
     return STATE.findall(trace)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stages", nargs="*", default=["6_2"])
     parser.add_argument("--timing", action="store_true")

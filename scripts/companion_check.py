@@ -4,15 +4,12 @@ Requires a prepared disc and a local build. Each pair uses Enhanced controls,
 separate temporary cards and the same input. Only the recovery call differs.
 """
 
-import os
-import subprocess
-import tempfile
+from pathlib import Path
 
 from benchmark import measure
 from body_benchmark import instrument
-from game_probe import build
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "companion-tests"
@@ -92,7 +89,7 @@ TIME = r"""
 """
 
 
-def probe(name, source):
+def probe(name: str, source: str) -> str:
     source = instrument(name, source, True)
     if name == "Moh2":
         return replace_once(
@@ -115,42 +112,23 @@ def probe(name, source):
     return source
 
 
-def run(module, name):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FE_", "FRONTLINE_"))}
-    log = OUT / (name + ".log")
-    with tempfile.TemporaryDirectory(dir=OUT) as card, log.open("w") as stream:
-        env.update(
-            FRONTLINE_GAME_IMAGE=str(module),
-            FRONTLINE_CARD_A=card,
-            FRONTLINE_MODE="classic",
-            FRONTLINE_RENDERER="modern",
-            FRONTLINE_HFR_RATE="60",
-            FRONTLINE_MSAA="1",
-            FRONTLINE_RESOLUTION="1440",
-            FRONTLINE_WIDESCREEN="16:10",
-            FRONTLINE_OFFSCREEN_SIZE="2560x1600",
-            FRONTLINE_PERF="1",
-            FE_SMOKE="1",
-            FE_BENCHMARK="1",
-            FE_SECOND_STAGE="1",
-            FE_COVER="1",
-            FE_MISSION="1",
-        )
-        if name in ("control", "live-control"):
-            env["FE_CONTROL"] = "1"
-        if name == "closed":
-            env["FE_CLOSED"] = "1"
-        if name in ("live", "live-control"):
-            env["FE_LIVE"] = "1"
-        inputs = ",".join(f"{n}:A" for n in range(7, 34, 3))
-        subprocess.run(
-            [RUNNER, DISC, "102", "-", inputs], env=env, stdout=stream,
-            stderr=subprocess.STDOUT, check=True, timeout=180,
-        )
-    return log.read_text(errors="replace")
+def run(module: Path, name: str) -> str:
+    return run_probe(module, OUT / (name + ".log"), 102, timeout=180,
+                     inputs=",".join(f"{n}:A" for n in range(7, 34, 3)),
+                     options=dict(FRONTLINE_HFR_RATE=60,
+                                  FRONTLINE_RESOLUTION=1440, FRONTLINE_WIDESCREEN="16:10",
+                                  FRONTLINE_OFFSCREEN_SIZE="2560x1600", FRONTLINE_PERF=1, FE_BENCHMARK=1,
+                                  FE_SECOND_STAGE=1, FE_COVER=1, FE_MISSION=1,
+                                  FE_CONTROL=1 if name in ("control", "live-control") else None,
+                                  FE_CLOSED=1 if name == "closed" else None,
+                                  FE_LIVE=1 if name in ("live", "live-control") else None))
 
 
-def parse(trace):
+Door = dict[int, tuple[int, float, float, float, float, int]]
+States = dict[int, list[str]]
+
+
+def parse(trace: str) -> tuple[Door, dict[int, tuple[int, int]], States, list[str], dict[int, float]]:
     door, steps, state, events, times = {}, {}, {}, [], {}
     seconds = None
     for line in trace.splitlines():
@@ -169,9 +147,8 @@ def parse(trace):
                 raise ValueError("Incomplete or duplicate player sample")
             state[tick] = fields[3:]
             times[tick] = seconds
-        elif line.startswith("[state] "):
-            if int(line.split()[2]) < 3500:
-                events.append(line)
+        elif line.startswith("[state] ") and int(line.split()[2]) < 3500:
+            events.append(line)
     window = set(range(3500, 3740))
     if set(door) != window or set(steps) != window or not window.issubset(state):
         raise ValueError("Incomplete doorway test")
@@ -180,7 +157,7 @@ def parse(trace):
     return door, steps, state, events, times
 
 
-def validate(control, fixed):
+def validate(control: str, fixed: str) -> dict[str, object]:
     before, off, original, events, _ = parse(control)
     after, on, updated, replay, _ = parse(fixed)
     active = [t for t in on if on[t][0]]
@@ -197,15 +174,7 @@ def validate(control, fixed):
         raise ValueError("Companion did not yield")
     if not events or events != replay:
         raise ValueError("Different spawn, damage or removal history")
-    for t in range(1, 3740):
-        if t not in original or t not in updated:
-            raise ValueError(f"Missing state at {t}")
-        # Player position may diverge once the companion moves.
-        start = 0 if t < first else 3
-        if original[t][start:] != updated[t][start:]:
-            raise ValueError(f"Different gameplay state at {t}")
-        if 3500 <= t < first and before[t] != after[t]:
-            raise ValueError(f"Different door approach at {t}")
+    compare_player(original, updated, before, after, first)
     passed = next(t for t in after if after[t][1] < after[t][3])
     return {
         "first_step": first,
@@ -216,7 +185,7 @@ def validate(control, fixed):
     }
 
 
-def closed(trace):
+def closed(trace: str) -> None:
     door, samples, _, _, _ = parse(trace)
     if sum(d[-1] for d in door.values()) < 150 or any(v[0] for v in samples.values()):
         raise ValueError("Unexpected behavior at closed door")
@@ -225,7 +194,20 @@ def closed(trace):
     print("No recovery through a closed door")
 
 
-def timing(trace, control=False):
+def compare_player(original: States, updated: States, before: Door, after: Door, first: int) -> None:
+    missing = set(range(1, 3740)) - (original.keys() & updated.keys())
+    if missing:
+        raise ValueError(f"Missing state at {min(missing)}")
+    for t in range(1, 3740):
+        # Player position may diverge once the companion moves.
+        start = 0 if t < first else 3
+        if original[t][start:] != updated[t][start:]:
+            raise ValueError(f"Different gameplay state at {t}")
+        if 3500 <= t < first and before[t] != after[t]:
+            raise ValueError(f"Different door approach at {t}")
+
+
+def timing(trace: str, control: bool = False) -> None:
     door, samples, _, _, times = parse(trace)
     active = any(v[0] for v in samples.values())
     if control:

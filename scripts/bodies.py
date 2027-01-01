@@ -1,25 +1,21 @@
 """Observe original campaign cleanup and capture only complete Metal draws."""
 
+from sources import GAME, Sources
 
-def integrate_bodies(edit, files, root):
-    game = "FrontlineDecompiled/src/game/"
+
+def integrate_bodies(files: Sources) -> None:
     mesh = "platform/src/mesh/"
-    for name in ("Bodies.hpp", "BodyRenderer.hpp", "BodyEvents.hpp"):
-        files[mesh + name] = (root / "apple" / name).read_text()
-    header = "BodyHooks.hpp"
-    files[game + header] = (root / "apple" / header).read_text()
+    files.install(mesh, "Bodies.hpp", "BodyRenderer.hpp", "BodyEvents.hpp")
+    files.install(GAME, "BodyHooks.hpp")
 
-    def hook(name, before, after):
-        path = game + name + ".cpp"
-        edit(path, before, after)
+    def hook(name: str, before: str, after: str) -> None:
+        path = GAME + name + ".cpp"
+        files.edit(path, before, after)
         if '#include "BodyHooks.hpp"' not in files[path]:
             files[path] = '#include "BodyHooks.hpp"\n' + files[path]
 
-    edit(
-        "apps/shared/Bridge/FrontlineBridge.h",
-        "void EnhancedSetLook(float aim, float scope);",
-        "void EnhancedSetBodies(bool on);\nvoid EnhancedSetLook(float aim, float scope);",
-    )
+    files.before("apps/shared/Bridge/FrontlineBridge.h", "void EnhancedSetLook(float aim, float scope);",
+                  'void EnhancedSetBodies(bool on);\n')
     files["platform/src/settings.cpp"] += """
 // Matched headless windows, including an inverted second pass. This clock
 // selects synthetic draws only. It never advances a game object.
@@ -30,36 +26,24 @@ extern "C" int EnhancedCrowdSize() {
 }
 """
     headless = "apps/headless/main.cpp"
-    edit(
-        headless,
-        "int main(int argc, char** argv) {",
-        'extern "C" void EnhancedBodyTest(bool, int);\nint main(int argc, char** argv) {',
-    )
-    edit(
-        headless,
-        "    frontline::StartGame(gameMain);\n    if (const char* rate",
-        """    if (std::getenv("FE_SMOKE") && std::getenv("FE_BODIES")) {
+    files.before(headless, "int main(int argc, char** argv) {",
+                  'extern "C" void EnhancedBodyTest(bool, int);\n')
+    files.edit(headless, "    frontline::StartGame(gameMain);\n    if (const char* rate",
+                """    if (std::getenv("FE_SMOKE") && std::getenv("FE_BODIES")) {
         const char* crowd = std::getenv("FE_TEST_CROWD");
         EnhancedBodyTest(std::atoi(std::getenv("FE_BODIES")) == 1, crowd ? std::atoi(crowd) : -1);
     }
     frontline::StartGame(gameMain);
-    if (const char* rate""",
-    )
+    if (const char* rate""")
 
     draw = mesh + "mesh_draw.mm"
-    edit(draw, "#include <algorithm>", '#include "Bodies.hpp"\n#include <algorithm>')
-    edit(
-        draw,
-        "bool Call(const uint8_t* list, uint32_t size) {",
-        """#include "BodyRenderer.hpp"
+    files.before(draw, "#include <algorithm>", '#include "Bodies.hpp"\n')
+    files.edit(draw, "bool Call(const uint8_t* list, uint32_t size) {", """#include "BodyRenderer.hpp"
 #include "BodyEvents.hpp"
 
-bool Call(const uint8_t* list, uint32_t size) {""",
-    )
-    edit(
-        draw,
-        "    if (b.vertices != buffer) {",
-        """    if (frozen::scene && !frozen::gotFog && g_bin == NATIVE_BIN_WORLD)
+bool Call(const uint8_t* list, uint32_t size) {""")
+    files.edit(draw, "    if (b.vertices != buffer) {",
+                """    if (frozen::scene && !frozen::gotFog && g_bin == NATIVE_BIN_WORLD)
         frozen::noteFog(frag);
     if (frozen::linked.pose) {
         auto& tag = frozen::linked;
@@ -67,15 +51,10 @@ bool Call(const uint8_t* list, uint32_t size) {""",
             tag.pose->failed = true;
         tag = {};
     }
-    if (b.vertices != buffer) {""",
-    )
-    edit(
-        mesh + "mesh.cpp",
-        "void frontline::os::ResetMeshes() {",
-        """extern "C" void FEBodiesReset();
+    if (b.vertices != buffer) {""")
+    files.edit(mesh + "mesh.cpp", "void frontline::os::ResetMeshes() {", """extern "C" void FEBodiesReset();
 void frontline::os::ResetMeshes() {
-    FEBodiesReset();""",
-    )
+    FEBodiesReset();""")
 
     start = "    NativeCorpsesLevelStart(g_bInMultiplayerMode);"
     hook("mainloop", start, start + "\n    FEBodiesLevel(!g_bInMultiplayerMode);")
@@ -131,9 +110,9 @@ void frontline::os::ResetMeshes() {
     }
     return lift;""",
     )
-    files[game + "anim_obj.cpp"] = (
+    files[GAME + "anim_obj.cpp"] = (
         '#include "game/world_object.h"\n#include "game/mainloop.h"\n'
-        + files[game + "anim_obj.cpp"]
+        + files[GAME + "anim_obj.cpp"]
     )
 
     hook(

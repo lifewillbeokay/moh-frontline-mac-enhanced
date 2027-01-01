@@ -18,3 +18,4 @@
 !/tests/*.swift
 !/apple/*.hpp
 !/apple/Frontline.icns
+!/pyproject.toml

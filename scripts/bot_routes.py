@@ -1,18 +1,15 @@
 """Exercise a street corner and the 7_1 tower with the real controller and collision code."""
 
-import os
-import subprocess
-import tempfile
+from pathlib import Path
 
-from game_probe import build, skip_intro
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe, skip_intro
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "bot-check" / "routes"
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "Moh2":
         source = replace_once(source, "MathFunSRandom(OSGetTick());", "MathFunSRandom(12345);")
         source = skip_intro(source)
@@ -40,35 +37,27 @@ int main() {""")
         }
 """ + anchor)
     header = (ROOT / "src/FrontlineDecompiled/src/game/BotScene.hpp").read_text()
-    anchor = "    if (!alive || bot->m_climbing) cover.finish();"
+    anchor = "    if (!alive || bot.m_climbing) cover.finish();"
     header = replace_once(header, anchor, r"""
     static int previous = -1;
     int event = (int)cover.phase + (int)climb.phase * 10 + climb.level * 100;
     if (event != previous) {
         previous = event;
         fprintf(stderr, "[route] floor=%d attached=%d ground=%d z=%.2f cover=%d visible=%d kills=%d\n",
-                climb.level, bot->m_climbing, bot->m_onGround, b[2], cover.phase, visible,
+                climb.level, bot.m_climbing, bot.m_onGround, z, cover.phase, visible,
                 g_Shell.m_mpStats[1].m_score);
     }
 """ + anchor)
     return "#include <cstdio>\n" + replace_once(source, '#include "BotScene.hpp"', header)
 
 
-def check(module, tower):
+def check(module: Path, tower: bool) -> None:
     label = "tower" if tower else "corner"
     path = OUT / (label + ".log")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FE_", "FRONTLINE_"))}
-    if tower:
-        env["FE_TOWER"] = "1"
-    with tempfile.TemporaryDirectory(dir=OUT) as card, path.open("w") as stream:
-        env.update(FRONTLINE_CARD_A=card, FRONTLINE_GAME_IMAGE=str(module), FE_SMOKE="1", FE_MISSION="1",
-                   FRONTLINE_MODE="classic", FRONTLINE_RENDERER="modern", FRONTLINE_RESOLUTION="480")
-        seconds = 40 if tower else 24
-        subprocess.run([RUNNER, DISC, str(seconds), "-", ""], env=env, stdout=stream,
-                       stderr=subprocess.STDOUT, timeout=seconds * 4 + 30, check=True)
-        if os.listdir(card):
-            raise ValueError("Unexpected card write")
-    trace = path.read_text(errors="replace")
+    seconds = 40 if tower else 24
+    trace = run_probe(module, path, seconds, timeout=seconds * 4 + 30,
+                      options=dict(FE_MISSION=1,
+                                   FE_TOWER=1 if tower else None))
     events = (
         ["floor=0 attached=1", "floor=1 attached=0 ground=1 z=2.", "floor=1 attached=1",
          "floor=2 attached=0 ground=1 z=5.", "floor=2 attached=1", "floor=3 attached=0 ground=1 z=9.",

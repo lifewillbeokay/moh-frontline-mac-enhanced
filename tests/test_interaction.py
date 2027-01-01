@@ -1,10 +1,10 @@
 """Repeatable input checks without a disc, display, mouse or controller."""
 
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
+
+from native import check_cpp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -124,30 +124,10 @@ int main() {
 
 
 class InteractionTests(unittest.TestCase):
-    def test_input_policies_and_pointer_delivery(self):
-        with tempfile.TemporaryDirectory() as work:
-            exe = Path(work) / "checks"
-            subprocess.run(
-                [
-                    "c++",
-                    "-std=c++17",
-                    "-Wall",
-                    "-Werror",
-                    "-I",
-                    ROOT / "apple",
-                    "-x",
-                    "c++",
-                    "-",
-                    "-o",
-                    exe,
-                ],
-                text=True,
-                input=CHECK,
-                check=True,
-            )
-            subprocess.run([exe], check=True)
+    def test_input_policies_and_pointer_delivery(self) -> None:
+        check_cpp(CHECK)
 
-    def test_incomplete_replays_fail(self):
+    def test_incomplete_replays_fail(self) -> None:
         for check in (
             input_check.gameplay,
             menu_check.validate,

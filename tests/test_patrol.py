@@ -1,11 +1,8 @@
 """Compile the same patrol gate against synthetic soldiers and a clearance probe."""
 
-import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from native import check_cpp
 
 CHECK = r"""
 #include "Patrol.hpp"
@@ -187,11 +184,5 @@ int main() {
 
 
 class PatrolTests(unittest.TestCase):
-    def test_join_conditions_and_timing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / "patrol"
-            subprocess.run(
-                ["c++", "-std=c++17", "-I", ROOT / "apple", "-x", "c++", "-", "-o", exe],
-                input=CHECK, text=True, check=True,
-            )
-            subprocess.run([exe], check=True)
+    def test_join_conditions_and_timing(self) -> None:
+        check_cpp(CHECK)

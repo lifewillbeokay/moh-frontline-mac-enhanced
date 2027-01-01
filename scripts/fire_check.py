@@ -1,19 +1,15 @@
 """Exercise the disc's fire script with a virtual crossing and a disposable card."""
 
 import argparse
-import os
 import re
-import subprocess
 import tempfile
 from pathlib import Path
 
 import state_check
 from benchmark import measure
-from game_probe import build
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe
+from sources import replace_once
 from verify import verify
-
 
 # Move the sound relative to the listener without moving any level objects.
 # Use the actual cylinder and activate the original script, including its
@@ -75,7 +71,7 @@ BANK = r"""
 """
 
 
-def instrument(name, source, realtime=False):
+def instrument(name: str, source: str, realtime: bool = False) -> str:
     if name == "bsbifunc":
         # Control module alone. Keep Enhanced and headphone routing identical.
         return replace_once(source, "const bool fire = bank == 446", "const bool fire = false && bank == 446")
@@ -109,7 +105,7 @@ static void TestPlayer() {
     return source
 
 
-def check(log, control, spatial):
+def check(log: str, control: bool, spatial: bool) -> None:
     rows = [tuple(map(int, r.split())) for r in re.findall(r"^\[fade\] (.+)$", log, re.M)]
     samples = {row[0]: row[1:] for row in rows}
     if len(rows) != len(samples):
@@ -136,7 +132,7 @@ def check(log, control, spatial):
         raise ValueError("Unexpected fire direction or elevation")
 
 
-def replay(directory, stage, spatial, control):
+def replay(directory: Path, stage: str, spatial: bool, control: bool) -> tuple[list[str], list[str], list[str]]:
     units = ["input", "Moh2", "sound", "soundschedule", "ea/snd/saemsbnk.c"]
     if control:
         units.append("bsbifunc")
@@ -152,31 +148,25 @@ def replay(directory, stage, spatial, control):
     return trace[:600], rng[:600], crossings[:8]
 
 
-def timing(directory, stage, control):
+def timing(directory: Path, stage: str, control: bool) -> None:
     units = ["input", "Moh2", "sound", "soundschedule"]
     if control:
         units.append("bsbifunc")
     module = build(directory, units, lambda name, s: instrument(name, s, realtime=True))
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))}
-    with tempfile.TemporaryDirectory(dir=directory) as card:
-        env.update(
-            FRONTLINE_CARD_A=card, FRONTLINE_GAME_IMAGE=str(module), FRONTLINE_MODE="classic",
-            FRONTLINE_MSAA="1", FRONTLINE_PERF="1", FE_SMOKE="1", FE_BENCHMARK="1", FE_MISSION="1",
-            FRONTLINE_RESOLUTION="1440", FRONTLINE_WIDESCREEN="16:10", FRONTLINE_HFR_RATE="60",
-            FRONTLINE_OFFSCREEN_SIZE="2560x1600", FRONTLINE_RENDERER="modern", FE_SPATIAL="1",
-            FRONTLINE_AUDIO_LOG="1", PROBE_MAP=stage, PROBE_LOADS="0",
-        )
-        proc = subprocess.run([RUNNER, DISC, "46", "-", ""], env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, check=True, timeout=90)
-        log = proc.stdout.decode(errors="replace")
-        routed = re.findall(r"\[spatial\] (\d+) directional voices", log)
-        if (os.listdir(card) or log.count("[boundary]") < 32 or "[spatial] Render failed" in log
-                or not any(map(int, routed)) or "scale=3 aa=1 frame=2160x1344" not in log):
-            raise ValueError("Unexpected card activity, incomplete route or failed headphone rendering")
-        print(stage, "original" if control else "fade", measure(log, 12, 45, 60), flush=True)
+    log = run_probe(module, directory / "timing.log", 46, timeout=90,
+                    options=dict(FRONTLINE_PERF=1,
+                                 FE_BENCHMARK=1, FE_MISSION=1, FRONTLINE_RESOLUTION=1440,
+                                 FRONTLINE_WIDESCREEN="16:10", FRONTLINE_HFR_RATE=60,
+                                 FRONTLINE_OFFSCREEN_SIZE="2560x1600", FE_SPATIAL=1, FRONTLINE_AUDIO_LOG=1,
+                                 PROBE_MAP=stage, PROBE_LOADS=0))
+    routed = re.findall(r"\[spatial\] (\d+) directional voices", log)
+    if (log.count("[boundary]") < 32 or "[spatial] Render failed" in log
+            or not any(map(int, routed)) or "scale=3 aa=1 frame=2160x1344" not in log):
+        raise ValueError("Incomplete route or failed headphone rendering")
+    print(stage, "original" if control else "fade", measure(log, 12, 45, 60), flush=True)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timing", action="store_true", help="Measure both paths at 3× with the normal game clock")
     parser.add_argument("--stage", choices=("1_3", "1_4"), default="1_4")

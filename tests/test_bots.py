@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from native import check_cpp
+
 ROOT = Path(__file__).resolve().parents[1]
 
 CHECK = r"""
@@ -496,7 +498,7 @@ int main() {
 
 
 class BotTests(unittest.TestCase):
-    def test_duel_preferences(self):
+    def test_duel_preferences(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "setup"
             subprocess.run(
@@ -505,15 +507,8 @@ class BotTests(unittest.TestCase):
             )
             subprocess.run([exe], check=True)
 
-    def test_slot_search_and_combat(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / "bot"
-            subprocess.run(
-                ["c++", "-std=c++14", "-Wall", "-Wextra", "-Werror", "-Iapple",
-                 "-x", "c++", "-", "-o", exe],
-                cwd=ROOT, input=CHECK, text=True, check=True,
-            )
-            subprocess.run([exe], check=True)
+    def test_slot_search_and_combat(self) -> None:
+        check_cpp(CHECK, standard="c++14")
 
 
 if __name__ == "__main__":

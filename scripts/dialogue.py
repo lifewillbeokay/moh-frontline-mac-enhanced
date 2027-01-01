@@ -1,17 +1,18 @@
 """Keep positional software bank voices separate until the headphone render."""
 
+from sources import APPLE, Sources
 
-def integrate_dialogue(edit, files, root):
+
+def integrate_dialogue(files: Sources) -> None:
     snd = "FrontlineDecompiled/src/ea/snd/"
     driver = snd + "snddrv.c"
     mix = snd + "smixer.c"
-    for name in ("CameraAudio.hpp", "BankPosition.hpp"):
-        files["FrontlineDecompiled/include/ea/snd/" + name] = (root / "apple" / name).read_text()
-    block = (root / "apple/SoftwareBlock.hpp").read_text()
+    files.install("FrontlineDecompiled/include/ea/snd/", "CameraAudio.hpp", "BankPosition.hpp")
+    block = (APPLE / "SoftwareBlock.hpp").read_text()
     files["FrontlineDecompiled/include/ea/snd/SoftwareBlock.hpp"] = block
     files["platform/src/SoftwareBlock.hpp"] = block
 
-    edit(driver, '#include "ea/snd/smix.h"', """#include "ea/snd/smix.h"
+    files.edit(driver, '#include "ea/snd/smix.h"', """#include "ea/snd/smix.h"
 #include "ea/snd/SoftwareBlock.hpp"
 #include "ea/snd/CameraAudio.hpp"
 extern "C" bool EnhancedSpatialActive();
@@ -48,28 +49,23 @@ static void PrepareSoftwareMix() {
         target.height = src.elevation == mixer::levelSource ? 0 : src.elevation;
     }
 }""")
-    edit(driver, "    MIXinitfn(&opts);", """    MIXinitfn(&opts);
+    files.edit(driver, "    MIXinitfn(&opts);", """    MIXinitfn(&opts);
     mixer::worldAudio = {};
     memset(sources, 0, sizeof(sources));
     softwareBlock.begin(0);""")
-    edit(driver, "            MIXaudioslicefn(snddrv.mixOut, 160);", """            PrepareSoftwareMix();
-            MIXaudioslicefn(snddrv.mixOut, 160);""")
-    anchor = "            SNDI_memcpy(bufs[2], snddrv.mixOut[1], 0x280);\n        }"
-    edit(driver, anchor, anchor + """
+    files.before(driver, "            MIXaudioslicefn(snddrv.mixOut, 160);",
+                  '            PrepareSoftwareMix();\n')
+    files.after(driver, "            SNDI_memcpy(bufs[2], snddrv.mixOut[1], 0x280);\n        }", """
         if (softwareBlock.any && softwareBlock.outputs == sndgs.opts.caps.speakers)
             EnhancedSoftwareMix(&softwareBlock, bufs);""")
-    edit(driver, 'extern "C" void EnhancedDirection(AXVPB*, u16, bool);',
-         '#include "ea/snd/BankPosition.hpp"')
+    files.edit(driver, 'extern "C" void EnhancedDirection(AXVPB*, u16, bool);',
+                '#include "ea/snd/BankPosition.hpp"')
 
-    edit(mix, "SNDMIX sndmix;", """#include "ea/snd/SoftwareBlock.hpp"
+    files.edit(mix, "SNDMIX sndmix;", """#include "ea/snd/SoftwareBlock.hpp"
 extern mixer::SoftwareBlock softwareBlock;
 SNDMIX sndmix;""")
-    edit(mix, "        int start;\n        int left;", """        softwareBlock.before(v, sndmix.out);
-        int start;
-        int left;""")
-    edit(mix, "    }\n    if (sndmix.postmix != NULL) {", """        softwareBlock.after(v, sndmix.out);
-    }
-    if (sndmix.postmix != NULL) {""")
-    edit(mix, "        sndmix.postmix(frames);\n    }", """        sndmix.postmix(frames);
-    }
-    softwareBlock.finish(sndmix.out);""")
+    files.before(mix, "        int start;\n        int left;",
+                  '        softwareBlock.before(v, sndmix.out);\n')
+    files.before(mix, "    }\n    if (sndmix.postmix != NULL) {",
+                  '        softwareBlock.after(v, sndmix.out);\n')
+    files.after(mix, "        sndmix.postmix(frames);\n    }", '\n    softwareBlock.finish(sndmix.out);')

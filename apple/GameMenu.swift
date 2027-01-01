@@ -87,10 +87,10 @@ struct FrontlineApp: App {
                         .accessibilityHidden(menu.visible)
                         .overlay(alignment: .topLeading) { FrameMeter() }
                 }
-                if menu.settingUpDuel {
-                    BotSetup(menu: menu)
-                } else if menu.visible {
-                    SettingsPanel(menu: menu)
+                switch menu.panel {
+                case .game: EmptyView()
+                case .settings: SettingsPanel(menu: menu)
+                case .duel(let lobby): BotSetup(menu: menu, lobby: lobby)
                 }
             }
             .frame(minWidth: 640, minHeight: 480)
@@ -111,12 +111,17 @@ final class GameMenu: ObservableObject {
         case display = "Display"
         case audio = "Audio"
     }
+    enum Panel {
+        case game, settings, duel(BotLobby)
+    }
     @Published var ready = false
     @Published private(set) var duelAvailable = false
-    @Published private(set) var settingUpDuel = false
-    @Published var lobby = BotLobby()
+    @Published private(set) var panel = Panel.game {
+        didSet { if case .game = panel { pause.reset() } }
+    }
+    var visible: Bool { if case .game = panel { false } else { true } }
+    var settingUpDuel: Bool { if case .duel = panel { true } else { false } }
     private var padReleased = false
-    @Published private(set) var visible = false
     @Published var page = Page.keys
     private var pause = SettingsPause()
 
@@ -124,49 +129,52 @@ final class GameMenu: ObservableObject {
     func pollMission() {
         let available = EnhancedMultiplayerAvailable()
         if available != duelAvailable { duelAvailable = available }
-        if settingUpDuel && !available { show(false) }
-        if settingUpDuel {
-            let solo = EnhancedDuelAvailable()
-            if solo != lobby.solo { lobby.solo = solo }
+        if case .duel(var lobby) = panel {
+            let solo = available && EnhancedDuelAvailable()
+            if !available {
+                panel = .game
+            } else if lobby.solo != solo {
+                lobby.solo = solo
+                panel = .duel(lobby)
+            }
         }
-        if available && ready && EnhancedTakeMultiplayerSetup() && !visible {
-            setupDuel()
-        }
+        if available && ready && EnhancedTakeMultiplayerSetup() { setupDuel() }
         if EnhancedStickChanged() { StickPreferences.save() }
         if EnhancedTakeSettings() {
             page = .keys
-            show(true)
+            if ready && !visible { panel = .settings }
         }
     }
 
     func toggle() {
+        guard ready else { return }
         if settingUpDuel { BotLobby.Cue.back.play() }
-        show(!visible)
+        panel = visible ? .game : .settings
     }
+
     func setupDuel() {
         guard ready, duelAvailable, !visible else { return }
         let solo = EnhancedDuelAvailable()
-        lobby = BotLobby(row: solo ? .map : .local, solo: solo)
         padReleased = false
-        settingUpDuel = true
-        show(true)
+        panel = .duel(BotLobby(row: solo ? .map : .local, solo: solo))
         BotLobby.Cue.select.play()
     }
-    func duelCommand(_ command: BotLobby.Command, fromPad: Bool = false) {
-        guard settingUpDuel, duelAvailable else { return }
+
+    func duelCommand(_ command: BotLobby.Command, at row: BotLobby.Row? = nil, fromPad: Bool = false) {
+        guard case .duel(var lobby) = panel, duelAvailable else { return }
+        if let row { lobby.row = row }
         lobby.usingPad = fromPad
         switch lobby.handle(command, BotPreferences.shared) {
+        case .stay: panel = .duel(lobby); return
         case .play:
             BotPreferences.shared.apply()
             EnhancedRequestDuel()
-            show(false)
-        case .local:
-            EnhancedRequestLocal()
-            show(false)
-        case .close: show(false)
-        case .stay: break
+        case .local: EnhancedRequestLocal()
+        case .close: break
         }
+        panel = .game
     }
+
     func duelPad(_ buttons: UInt16, _ stick: SIMD2<Float>) {
         let held = Int(buttons)
         guard NSApp.isActive, NSApp.keyWindow != nil else { padReleased = false; return }
@@ -182,16 +190,9 @@ final class GameMenu: ObservableObject {
         padReleased = false
     }
     func display() {
-        settingUpDuel = false
+        guard ready else { return }
         page = .display
-        show(true)
-    }
-
-    private func show(_ open: Bool) {
-        guard ready, visible != open else { return }
-        pause.reset()
-        if !open { settingUpDuel = false }
-        visible = open
+        panel = .settings
     }
 
     // Respect a pre-existing game pause. If a level starts under the panel,

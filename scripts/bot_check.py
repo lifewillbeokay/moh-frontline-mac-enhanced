@@ -1,15 +1,13 @@
 """Run a real bot match and check the campaign handoff with a disposable card."""
 
-import argparse
-import os
-import re
-import subprocess
-import tempfile
-import time
+from __future__ import annotations
 
-from game_probe import build, skip_intro
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+import argparse
+import re
+from pathlib import Path
+
+from game_probe import DISC, ROOT, build, run_probe, skip_intro
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "bot-check"
@@ -134,7 +132,7 @@ void testPlayer(NativeInput& in, bool playing) {
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "input":
         anchor = "        NativeTakeInput(dev, dev == 0 && Playing(), &s_native[dev]);"
         return replace_once(source, anchor, anchor + """
@@ -165,7 +163,7 @@ def instrument(name, source):
 """ + anchor)
 
 
-def arena_active(trace, stage, weapons):
+def arena_active(trace: str, stage: int, weapons: int) -> bool:
     """Check an opening with neutral human input and real combat between bots."""
     if f"match 7_{stage} players=4 " not in trace or "active=0 xy=" in trace:
         return False
@@ -185,22 +183,17 @@ def arena_active(trace, stage, weapons):
     return len(shots) >= 2 and kills > 0
 
 
-def validate(trace, enhanced, count, stage, weapons, stars):
-    if "[bot-test] campaign 6_2 players=1 active=0 available=0 view=0" not in trace:
+CAMPAIGN = "[bot-test] campaign 6_2 players=1 active=0 available=0 view=0"
+
+
+def validate(trace: str, stage: int, weapons: int, stars: list[int]) -> None:
+    count = len(stars)
+    if CAMPAIGN not in trace:
         raise ValueError("Missing single-player control")
-    if not enhanced:
-        if "[bot-test] desk back=0 available=0 active=0" not in trace or "[bot-test] match" in trace:
-            raise ValueError("Unexpected bot option in Classic")
-        return
     saved = re.search(rf"match 7_{stage} players={count + 1} saved=(\w+)", trace)
     if not saved or f"restored {saved[1]} valid=1" not in trace:
         raise ValueError("Pre-match shell was not restored")
-    views = re.findall(r"\[bot-test\] view tick=(\d+) single=(\d) ratio=([\d.]+)", trace)
-    if [(tick, single) for tick, single, _ in views] != [("30", "1"), ("90", "0"), ("150", "1")]:
-        raise ValueError("Did not switch from single view to split screen and back")
-    for _, single, ratio in views:
-        if not (2 <= float(ratio) < 3 if count == 1 and single == "1" else float(ratio) == 1):
-            raise ValueError("Incorrect vertical field of view")
+    check_views(trace, count)
     for event in ("desk back=0 available=1 active=0", "limits=10,5", "resume",
                   "desk back=1 available=1 active=0 ports=-1,-1,-1,-1"):
         if "[bot-test] " + event not in trace:
@@ -214,19 +207,36 @@ def validate(trace, enhanced, count, stage, weapons, stars):
     results = re.findall(r"result=(\d) score=(-?\d+) shots=(\d+) kills=([\d,]+)", trace)
     if [int(r[0]) for r in results] != list(range(count + 1)) or max(int(r[1]) for r in results) != 5:
         raise ValueError("Missing free-for-all finish")
-    if count > 1:
-        rivals = 0
-        for i, (_, score, shots, kills) in enumerate(results[1:], 1):
-            victims = list(map(int, kills.split(",")))
-            if sum(victims) - 2 * victims[i] != int(score):
-                raise ValueError(f"Incorrect kill credit for bot {i}")
-            rivals += sum(victims[1:]) - victims[i]
-            if not int(shots) or len(set(re.findall(rf"bot={i} pos=(\S+)", trace))) < 10:
-                raise ValueError(f"Missing movement or shots from bot {i}")
-        if not rivals or int(results[0][2]):
-            raise ValueError("Expected bot-on-bot kills with idle human")
-        print(f"{rivals} bot-on-bot kills", flush=True)
-        return
+    if count == 1:
+        check_duel(trace, results)
+    else:
+        check_scores(trace, results)
+
+
+def check_views(trace: str, count: int) -> None:
+    views = re.findall(r"\[bot-test\] view tick=(\d+) single=(\d) ratio=([\d.]+)", trace)
+    if [(tick, single) for tick, single, _ in views] != [("30", "1"), ("90", "0"), ("150", "1")]:
+        raise ValueError("Did not switch from single view to split screen and back")
+    for _, single, ratio in views:
+        if not (2 <= float(ratio) < 3 if count == 1 and single == "1" else float(ratio) == 1):
+            raise ValueError("Incorrect vertical field of view")
+
+
+def check_scores(trace: str, results: list[tuple[str, str, str, str]]) -> None:
+    rivals = 0
+    for i, (_, score, shots, kills) in enumerate(results[1:], 1):
+        victims = list(map(int, kills.split(",")))
+        if sum(victims) - 2 * victims[i] != int(score):
+            raise ValueError(f"Incorrect kill credit for bot {i}")
+        rivals += sum(victims[1:]) - victims[i]
+        if not int(shots) or len(set(re.findall(rf"bot={i} pos=(\S+)", trace))) < 10:
+            raise ValueError(f"Missing movement or shots from bot {i}")
+    if not rivals or int(results[0][2]):
+        raise ValueError("Expected bot-on-bot kills with idle human")
+    print(f"{rivals} bot-on-bot kills", flush=True)
+
+
+def check_duel(trace: str, results: list[tuple[str, str, str, str]]) -> None:
     if [int(r[1]) for r in results] != [1, 5]:
         raise ValueError("Missing duel finish")
     positions = set(re.findall(r"active=1 xy=(\S+)", trace))
@@ -239,53 +249,32 @@ def validate(trace, enhanced, count, stage, weapons, stars):
             raise ValueError(f"Missing death or respawn after {death}")
 
 
-def run(module, enhanced, count, stage=1, weapons=4, opening=False, stars=None):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FE_", "FRONTLINE_"))}
-    label = ("duel" if count == 1 else f"ffa-{count}") if enhanced else "classic"
-    if enhanced:
-        label += f"-7_{stage}-set{weapons}"
-        if stars is not None:
-            label += "-stars" + "".join(map(str, stars))
-        else:
-            stars = [2] if count == 1 else list(range(1, count + 1))
+def run(module: Path, count: int, stage: int, weapons: int, opening: bool = False,
+        stars: list[int] | None = None) -> None:
+    label = ("duel" if count == 1 else f"ffa-{count}") + f"-7_{stage}-set{weapons}"
+    if stars is None:
+        stars = [2] if count == 1 else list(range(1, count + 1))
+    else:
+        label += "-stars" + "".join(map(str, stars))
     log = OUT / (label + ".log")
-    with tempfile.TemporaryDirectory(dir=OUT) as card, log.open("w") as stream:
-        env.update(FRONTLINE_CARD_A=card, FRONTLINE_GAME_IMAGE=str(module), FE_SMOKE="1",
-                   FRONTLINE_MODE="classic", FRONTLINE_RENDERER="modern" if enhanced else "gx",
-                   FRONTLINE_RESOLUTION="480")
-        if enhanced:
-            env["FE_MISSION"] = "1"
-            env["FE_TEST_BOTS"] = str(count)
-            env["FE_TEST_STARS"] = "".join(map(str, stars))
-            env["FE_TEST_STAGE"] = str(stage)
-            env["FE_TEST_SET"] = str(weapons)
-        seconds = 100 if opening else 330 if enhanced else 15
-        with subprocess.Popen([RUNNER, DISC, str(seconds), "-", ""], env=env,
-                              stdout=stream, stderr=subprocess.STDOUT) as proc:
-            try:
-                deadline = time.monotonic() + 3 * seconds + 20
-                while proc.poll() is None:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError(f"{label} timed out")
-                    time.sleep(1)
-                    trace = log.read_text(errors="replace")
-                    if "[bot-test] campaign" in trace or (opening and arena_active(trace, stage, weapons)):
-                        break
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-        if os.listdir(card):
-            raise ValueError("Unexpected card write")
-    trace = log.read_text(errors="replace")
+    seconds = 100 if opening else 330
+
+    def complete(trace: str) -> bool:
+        return "[bot-test] campaign" in trace or (opening and arena_active(trace, stage, weapons))
+
+    trace = run_probe(module, log, seconds, timeout=3 * seconds + 20, until=complete,
+                      options=dict(
+                          FE_MISSION=1, FE_TEST_BOTS=count, FE_TEST_STARS="".join(map(str, stars)),
+                          FE_TEST_STAGE=stage, FE_TEST_SET=weapons))
     if opening:
         if not arena_active(trace, stage, weapons):
             raise ValueError(f"Missing spawn, movement or combat in {log}")
     else:
-        validate(trace, enhanced, count, stage, weapons, stars)
+        validate(trace, stage, weapons, stars)
     print(label, "passed", flush=True)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--bots", type=int, choices=(1, 2, 3), default=3)
     parser.add_argument("--stage", type=int, choices=range(1, 9), default=1)
@@ -298,12 +287,17 @@ def main():
     verify(DISC)
     OUT.mkdir(exist_ok=True)
     module = build(OUT, ("input", "Moh2"), instrument)
-    run(module, False, args.bots)
+    classic = run_probe(module, OUT / "classic.log", 15, timeout=65,
+                        until=lambda trace: "[bot-test] campaign" in trace,
+                        options=dict(FRONTLINE_RENDERER="gx"))
+    if CAMPAIGN not in classic or "[bot-test] desk back=0 available=0 active=0" not in classic or "[bot-test] match" in classic:
+        raise ValueError("Unexpected bot option or missing campaign in Classic")
+    print("classic passed", flush=True)
     if args.arenas:
         for weapons, stage in enumerate((1, 3, 2, 5, 4, 8, 6, 7, 1, 1, 1), 1):
-            run(module, True, 3, stage, weapons, opening=True, stars=args.stars)
+            run(module, 3, stage, weapons, opening=True, stars=args.stars)
     else:
-        run(module, True, args.bots, args.stage, args.weapons, stars=args.stars)
+        run(module, args.bots, args.stage, args.weapons, stars=args.stars)
 
 
 if __name__ == "__main__":

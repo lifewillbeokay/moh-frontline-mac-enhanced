@@ -1,9 +1,9 @@
 """Check the real macOS spatial unit without a device, game, or microphone."""
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -240,7 +240,7 @@ int main() {
 
 @unittest.skipUnless(sys.platform == "darwin", "Apple Spatial Mixer requires macOS")
 class SpatialTests(unittest.TestCase):
-    def test_headphone_reset_stress_and_fallback(self):
+    def test_headphone_reset_stress_and_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "spatial"
             subprocess.run(

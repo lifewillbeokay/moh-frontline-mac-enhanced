@@ -25,6 +25,17 @@ struct Agent {
     int opponent = -1;
     float scanning = 0, skipUntil[4] = {};
 
+    void respawn() {
+        const auto decisions = brain.decisions;
+        *this = Agent{streets, route, tower};
+        brain.decisions = decisions;
+        if (route) {
+            route->resetGoal();
+            route->avoidUntil = 0;
+            for (auto& until : route->blocked) until = 0;
+        } else streets->goal = 0;
+    }
+
     void retarget(int slot) {
         if (slot == opponent) return;
         opponent = slot;
@@ -127,354 +138,357 @@ static bool clearDrop(const IVolume& world, Point a, float top, Point b, float f
     return clear(world, body, 1);
 }
 
-template<class Map>
-static void useCover(Map& map, Brain& brain, const IVolume& world, CPlayerObject& bot,
-                     Point pos, const CVector3& threat, float dt, bool visible,
-                     bool reload, bool lowAmmo) {
-    auto& cover = brain.cover;
-    auto* script = bot.GetScriptObject();
-    auto* hp = script && script->m_gameObject ? (int*)script->m_gameObject->GetScriptData() : nullptr;
-    bool hurt = hp && *hp < cover.health;
-    cover.health = hp ? *hp : 0;
-    cover.update(dt, pos, visible, reload || lowAmmo, .48f);
-    if (!visible || !bot.m_onGround || cover.phase != Cover::Exposed ||
-        cover.cooldown > 0 || brain.contact < .12f) return;
-    // Rising Sun rolls 32 in 4096 on alternate 60 Hz updates for a
-    // low-health retreat. Here the destination is a checked cover point.
-    int full = g_Shell.field_0x143C[bot.m_controllerPort];
-    bool retreat = hp && *hp < full * brain.skill.retreatHealth() &&
-                   brain.decisions.roll() < 1 - powf(1 - 32.f / 4096, dt * 30);
-    if (!hurt && !retreat && !lowAmmo && !reload &&
-        (!brain.fired || brain.contact < 1.6f || brain.inBurst())) return;
-    cover.cooldown = .65f;
-    cover.find(map, pos, brain.target, [&](Point p, bool torso) {
-        float z = map.heightAt(p) + (torso ? .95f : 1.75f);
-        return !clear(world, CVolFiber(threat, CVector3(p.x, p.y, z)), 3);
-    });
-}
+// Read the current weapon once. A missing weapon must still let the bot
+// track a target and move while the game switches slots.
+enum class Payload { Round, Grenade, Rocket };
+struct Loadout {
+    const CWeapon* gun;
+    const WeaponProperties_struct* props = gun ? gun->m_pProperties : nullptr;
+    int type = gun ? gun->m_weaponType : -1;
+    int clip = props ? props->m_clipSize : 0;
+    Payload kind = type == 33 || type == 34 ? Payload::Grenade :
+                   type == 30 || type == 32 ? Payload::Rocket : Payload::Round;
+    bool reloading = gun && (gun->m_bReloading || gun->m_clipAmmo == 0);
 
-// Search vertically only after investigating the radar bearing at street
-// level. Radar has no height channel. A sighting can identify a specific deck.
-static bool navigateTower(Agent& agent, CPlayerObject& bot, NativeInput& input,
-                          Point pos, float z, float dt, bool visible, float seenZ) {
-    auto& t = *agent.tower;
-    auto& brain = agent.brain;
-    auto& climb = agent.climb;
-    auto* streets = agent.streets;
-    climb.cooldown -= dt;
-    if (climb.phase == Climb::Walking) {
-        if (bot.m_onGround) climb.level = t.floorAt(pos,z);
-        if (bot.m_climbing) {
-            climb.begin(climb.level ? 0 : 1);
-        } else if (visible) {
-            climb.lastSeen = t.floorAt(brain.target, seenZ);
-            climb.wait = 0;
-            return false;
-        } else {
-            bool near = (brain.target - t.shaft).length() < 4.2f;
-            int known = brain.memory > 0 ? climb.lastSeen : 0;
-            int here = climb.level;
-            if (!here) {
-                if (!near || climb.cooldown > 0) {
-                    climb.wait = 0;
-                    return false;
-                }
-                Point base = t.entry(0);
-                if (streets->goal != streets->cell(base)) streets->route(base);
-                if (!streets->arrived(pos)) return false;
-                climb.wait += dt;
-                if (climb.wait < .9f && !known) return false;
-                climb.begin(known ? known : 1);
-            } else {
-                auto& map = t.deck(here);
-                climb.wait += dt;
-                bool search = agent.opponent >= 0 && near && climb.wait < 2.4f && (!known || here == known);
-                Point spot = search ? t.shaft + t.stops[here].lookout : t.entry(here);
-                if (map.goal != map.nearest(spot)) map.route(spot);
-                // On the narrow top deck, let Mount align along the lip
-                // instead of running diagonally toward the open shaft.
-                Point gap = spot - pos;
-                bool align = here == 3 && !search && fabsf(gap.y) < .16f &&
-                             fabsf(gap.x) < .48f && map.walkable(pos, spot);
-                if (!align && !map.arrived(pos)) {
-                    float yaw = turn(bot, map.steer(pos) - pos);
-                    input.lookRight = clampTurn(yaw, dt * Brain::turnSpeed);
-                    input.lookUp = clampTurn(bot.m_pitch, dt * 2.5f);
-                    if (fabsf(yaw) < .42f) input.held |= NATIVE_ACTION_FORWARD;
-                    return true;
-                }
-                if (search) {
-                    input.lookRight = dt * Brain::turnSpeed;
-                    input.lookUp = clampTurn(bot.m_pitch, dt * 2.5f);
-                    return true;
-                }
-                int next = near && here < t.levels ? here + 1 : 0;
-                climb.begin(known && known != here ? known : next);
-            }
+    bool lowAmmo() const {
+        return clip > 1 && gun->m_reserveAmmo > 0 && gun->m_clipAmmo * 10 <= clip * 3;
+    }
+    float speed() const {
+        return props && props->m_isProjectile ? gun->GetBulletSpeed() * gun->m_speedScale : 0;
+    }
+    void trigger(NativeInput& input, Brain& brain, bool visible, bool shoot, float range) const {
+        if (!gun || gun->m_bReloading) return;
+        const int rounds = gun->m_clipAmmo;
+        bool topUp = !visible && gun->m_reserveAmmo > 0 &&
+                     (rounds * 2 < clip || (brain.cover.phase == Cover::Hold && rounds * 4 < clip * 3));
+        if (!rounds || topUp) {
+            if (brain.reloadIn > 0) return;
+            input.held |= gun->m_reserveAmmo ? NATIVE_ACTION_RELOAD : NATIVE_ACTION_NEXT_WEAPON;
+            brain.reloadIn = 1;
+        } else if (shoot && kind != Payload::Grenade && (kind != Payload::Rocket || range >= 5)) {
+            input.held |= NATIVE_ACTION_FIRE;
         }
     }
-    auto c = climb.step(t, pos, z, dt, bot.m_climbing, bot.m_onGround);
-    float yaw = turn(bot, c.face);
-    input.lookRight = clampTurn(yaw, dt * Brain::turnSpeed);
-    input.lookUp = clampTurn(bot.m_pitch + c.pitch, dt * 2.5f);
-    if (fabsf(yaw) < .05f) {
-        if (c.forward) input.held |= c.forward > 0 ? NATIVE_ACTION_FORWARD : NATIVE_ACTION_BACK;
-        if (c.strafe) input.held |= c.strafe > 0 ? NATIVE_ACTION_RIGHT : NATIVE_ACTION_LEFT;
-    }
-    if (climb.phase == Climb::Walking) {
-        streets->route(brain.target);
-        brain.checkIn = brain.escape = 0;
-    }
-    return true;
-}
-// Once a bot mounts, finish the crossing before reacting to another
-// contact. The game can also attach a player during a combat sidestep.
-static bool navigateLadder(Agent& agent, CPlayerObject& bot, NativeInput& input,
-                           Point pos, float z, float dt, bool walking) {
-    auto& route = *agent.route;
-    auto& ride = agent.ride;
-    auto& brain = agent.brain;
-    if (ride.phase == Ride::Idle) {
-        int ladder = -1, to = 0;
-        if (bot.m_climbing) {
-            for (int i = 0; i < arena->ladderCount; ++i) {
-                auto& l = arena->ladders[i];
-                if (!l.near(pos, z)) continue;
-                ladder = i;
-                // Step back onto the nearer floor on an accidental mount.
-                to = z > (l.low + l.high) * .5f;
-                break;
-            }
-        } else if (walking && bot.m_onGround && route.crossing(route.here)) {
-            ladder = arena->shaft[route.here] - 1;
-            const auto& l = arena->ladders[ladder];
-            to = route.here == l.node[0];
-            for (int i = 0; i < g_NumPlayers; ++i) {
-                auto* other = g_scene.GetPlayer(i);
-                if (!other || other == &bot || other->m_dead) continue;
-                const auto* p = other->m_tm.m[3];
-                const auto& active = agents[i].ride;
-                if ((active.phase != Ride::Idle && active.ladder == ladder) ||
-                    (other->m_climbing && l.near({p[0], p[1]}, p[2]))) {
-                    route.blocked[ladder] = brain.clock + 5;
-                    route.route(brain.target);
-                    return true;
-                }
-            }
-        }
-        if (ladder < 0) return false;
-        ride.start(ladder, to, z);
-        if (bot.m_climbing) ride.phase = Ride::Travel;
-        brain.cover.finish();
-        brain.loseSight();
-        brain.stepLeft = brain.escape = brain.checkIn = agent.scanning = 0;
-    }
-    const auto& l = arena->ladders[ride.ladder];
-    float yaw = turn(bot, ride.face(l));
-    input.lookRight = clampTurn(yaw, dt * 4);
-    input.lookUp = clampTurn(bot.m_pitch + (ride.to ? .48f : -.48f), dt * 3);
-    auto c = ride.step(l, pos, z, dt, fabsf(yaw) < .045f, bot.m_climbing, bot.m_onGround);
-    if (c.forward) input.held |= c.forward > 0 ? NATIVE_ACTION_FORWARD : NATIVE_ACTION_BACK;
-    if (c.strafe) input.held |= c.strafe > 0 ? NATIVE_ACTION_RIGHT : NATIVE_ACTION_LEFT;
-    if (c.jump) input.held |= NATIVE_ACTION_JUMP;
-    if (ride.phase == Ride::Idle) {
-        route.blocked[ride.ladder] = brain.clock + (ride.failed ? 10 : 3);
-        route.resetGoal();
-        brain.retries = 0;
-        brain.searching = brain.sampleIn = brain.memory = 0;
-    }
-    return true;
-}
+};
 
-template<class Map>
-static void drive(Map* streets, int port, float frames, NativeInput& input,
-                  CPlayerObject* bot, const IVolume* world) {
-    auto& agent = agents[port];
-    auto* tower = agent.tower;
-    const auto* b = bot->m_tm.m[3];
-    Point pos{b[0], b[1]};
-    auto& brain = agent.brain;
-    auto& climb = agent.climb;
-    if (bot->m_dead || bot->m_deathTime > 0) {
-        Decisions decisions = brain.decisions;
-        brain = {};
-        brain.decisions = decisions;
-        climb = {};
-        agent.ride = {};
-        if (agent.route) {
-            agent.route->resetGoal();
-            agent.route->avoidUntil = 0;
-            for (auto& until : agent.route->blocked) until = 0;
-        }
-        agent.opponent = -1;
-        agent.scanning = 0;
-        for (auto& until : agent.skipUntil) until = 0;
-        streets->goal = 0;
-        return;
-    }
-    const float dt = fminf(frames, 4.f) / 59.94f;
-    brain.skill = difficulty(EnhancedBotSkill(port));
-    brain.clock += dt;
-    if (agent.route) {
-        agent.route->clock = brain.clock;
-        if (navigateLadder(agent, *bot, input, pos, b[2], dt, false)) return;
-    }
+// One player, one input sample. Only Agent survives the frame.
+struct BotFrame {
+    Agent& agent;
+    CPlayerObject& bot;
+    const IVolume& world;
+    NativeInput& input;
+    Point pos;
+    float z, dt;
+    Brain& brain = agent.brain;
+    Cover& cover = brain.cover;
     CVector3 eye;
-    bot->m_camera.GetPosition(eye);
-    auto& cover = brain.cover;
-    const bool radarEnabled = g_Shell.m_players[port].m_radar;
-    Opponents options{agent.opponent};
-    // Rotate the tie break with the shooter. Slot zero has no preference.
-    for (int offset = 1; offset < g_NumPlayers; ++offset) {
-        int other = (port + offset) % g_NumPlayers;
-        auto* player = g_scene.GetPlayer(other);
-        if (!player || player->m_dead || player->m_deathTime > 0) continue;
-        const auto* p = player->m_tm.m[3];
-        Point delta{p[0] - pos.x, p[1] - pos.y};
-        float bearing = turn(*bot, delta);
-        CVector3 torso(p[0], p[1], p[2] + player->m_eyeHeight * .62f);
-        bool seen = fabsf(bearing) < 1.12f && clear(*world, CVolFiber(eye, torso), 3);
-        if (seen || agent.skipUntil[other] <= brain.clock)
-            options.consider(other, delta.length(), bearing, seen, radarEnabled && brain.sampleIn <= dt);
-    }
-    agent.retarget(options.pick(brain.memory > dt || cover.phase != Cover::Exposed));
-    bool alive = agent.opponent >= 0;
-    bool visible = options.sight >= 0;
-    bool radarOn = alive && radarEnabled;
-    auto* opponent = alive ? g_scene.GetPlayer(agent.opponent) : bot;
-    const auto* h = opponent->m_tm.m[3];
-    Point target{h[0], h[1]};
-    float range = fmaxf(.1f, (target - pos).length());
-    CVector3 chest(h[0], h[1], h[2] + opponent->m_eyeHeight * .62f);
-    if (!alive || bot->m_climbing) cover.finish();
-    if (visible && agent.route) {
-        agent.route->seenZ = h[2] - .4f;
-        agent.route->seenUntil = brain.clock + 2.5f;
-        agent.route->searchUntil = 0;
-    }
-    if (cover.phase == Cover::Exposed || visible)
-        brain.seek(*streets, pos, starts, numStarts, dt, visible, radarOn, target);
-    if (agent.route && !visible && !brain.throwFrames && cover.phase == Cover::Exposed &&
-        navigateLadder(agent, *bot, input, pos, b[2], dt, true)) return;
-    if (cover.phase == Cover::Exposed && tower && tower->levels &&
-        navigateTower(agent, *bot, input, pos, b[2], dt, visible, h[2])) {
-        brain.loseSight();
-        brain.stepLeft = 0;
-        return;
-    }
-    auto* w = bot->GetCurrentWeapon();
-    brain.preferredRange = idealRange(w ? w->m_weaponType : -1);
-    float refire = w && w->m_pProperties ? fmaxf(0, w->m_pProperties->m_refireRate) : 0;
-    bool reloading = w && (w->m_bReloading || w->m_clipAmmo == 0);
-    const int clip = w && w->m_pProperties ? w->m_pProperties->m_clipSize : 0;
-    bool grenade = w && (w->m_weaponType == 33 || w->m_weaponType == 34);
-    bool rocket = w && (w->m_weaponType == 30 || w->m_weaponType == 32);
-    bool lowAmmo = w && clip > 1 && w->m_reserveAmmo > 0 && w->m_clipAmmo * 10 <= clip * 3;
-    if (!grenade) brain.throwFrames = 0;
-    if (!climb.level && !brain.throwFrames) {
-        CVector3 threat(h[0], h[1], h[2] + opponent->m_eyeHeight);
-        useCover(*streets, brain, *world, *bot, pos, threat, dt, visible, reloading, lowAmmo);
-    }
-    bool sheltered = cover.phase != Cover::Exposed;
-    bool close = streets->arrived(pos);
-    if (agent.route && agent.route->stalled(pos, !close && !visible && !sheltered && streets->goal)) {
-        auto& route = *agent.route;
-        route.route(brain.target, route.next[route.here]);
-        ++brain.retries;
-        brain.escape = .28f;
-    }
-    // Count time spent circling the same contact, even as seek() tries
-    // nearby approaches on this floor.
-    bool nearby = brain.tracking && (brain.target - pos).length() < 5.f;
-    if (agent.route && !visible && alive && !sheltered &&
-        ((agent.route->searchUntil <= brain.clock && (close || nearby)) || brain.retries >= 3)) {
-        agent.scanning += dt;
-        if (agent.scanning > 3.5f) {
-            // An unreachable radar dot may be above or below this floor.
-            // Check another contact or patrol. Sight always overrides this.
-            agent.skipUntil[agent.opponent] = brain.clock + 6;
-            brain.retries = 0;
-            brain.sampleIn = 0;
-        }
-    } else agent.scanning = 0;
-    // Scan at a radar destination. The real opponent may be behind us,
-    // just outside the cell or on the other side of a wall.
-    float yaw;
-    float up = bot->m_pitch;
-    if (visible || brain.throwFrames > 0) {
-        if (visible) {
-            // Only the straight projectiles travel at this speed. Keep
-            // Frontline's separate arc and hold logic for thrown weapons.
-            float speed = w && w->m_pProperties && w->m_pProperties->m_isProjectile ?
-                          w->GetBulletSpeed() * w->m_speedScale : 0;
-            brain.observe(dt, pos, target, chest.z, speed);
-        }
-        Point aim = brain.aim - pos;
-        yaw = turn(*bot, aim);
-        up += atan2f(brain.aimZ - eye.z, fmaxf(.1f, aim.length()));
-        if (grenade) up += fminf(.22f, fmaxf(0, (aim.length() - 11) * .022f));
-    } else if (sheltered) {
-        yaw = turn(*bot, brain.aim - pos);
-    } else {
-        yaw = close ? 1.5f * dt : turn(*bot, streets->steer(pos) - pos);
-    }
-    input.lookRight = clampTurn(yaw, dt * Brain::turnSpeed);
-    input.lookUp = clampTurn(up, dt * 2.5f);
-    bool shoot = brain.fire(dt, visible, yaw, up, range, refire);
 
-    brain.reloadIn -= dt;
-    if (grenade && brain.throwGrenade(dt, bot->m_grenadeHoldTime, range,
-                                     shoot && !reloading && !sheltered)) {
-        input.held |= NATIVE_ACTION_FIRE;
-        return;
+    void move(float forward, float side, float threshold = 0) {
+        if (forward > threshold) input.held |= NATIVE_ACTION_FORWARD;
+        if (forward < -threshold) input.held |= NATIVE_ACTION_BACK;
+        if (side > threshold) input.held |= NATIVE_ACTION_RIGHT;
+        if (side < -threshold) input.held |= NATIVE_ACTION_LEFT;
     }
-    if (w && !w->m_bReloading) {
-        bool topUp = !visible && w->m_reserveAmmo > 0 && (w->m_clipAmmo * 2 < clip ||
-                     (cover.phase == Cover::Hold && w->m_clipAmmo * 4 < clip * 3));
-        if (w->m_clipAmmo == 0 || topUp) {
-            if (brain.reloadIn <= 0) {
-                input.held |= w->m_reserveAmmo ? NATIVE_ACTION_RELOAD : NATIVE_ACTION_NEXT_WEAPON;
-                brain.reloadIn = 1;
+
+    template<class Map>
+    void useCover(Map& map, const CVector3& threat, bool visible, const Loadout& weapon) {
+        bool reload = weapon.reloading, lowAmmo = weapon.lowAmmo();
+        auto* script = bot.GetScriptObject();
+        auto* hp = script && script->m_gameObject ? (int*)script->m_gameObject->GetScriptData() : nullptr;
+        bool hurt = hp && *hp < cover.health;
+        cover.health = hp ? *hp : 0;
+        cover.update(dt, pos, visible, reload || lowAmmo, .48f);
+        if (!visible || !bot.m_onGround || cover.phase != Cover::Exposed ||
+            cover.cooldown > 0 || brain.contact < .12f) return;
+        // Rising Sun rolls 32 in 4096 on alternate 60 Hz updates for a
+        // low-health retreat. Here the destination is a checked cover point.
+        int full = g_Shell.field_0x143C[bot.m_controllerPort];
+        bool retreat = hp && *hp < full * brain.skill.retreatHealth() &&
+                       brain.decisions.roll() < 1 - powf(1 - 32.f / 4096, dt * 30);
+        if (!hurt && !retreat && !lowAmmo && !reload &&
+            (!brain.fired || brain.contact < 1.6f || brain.inBurst())) return;
+        cover.cooldown = .65f;
+        cover.find(map, pos, brain.target, [&](Point p, bool torso) {
+            float height = map.heightAt(p) + (torso ? .95f : 1.75f);
+            return !clear(world, CVolFiber(threat, CVector3(p.x, p.y, height)), 3);
+        });
+    }
+
+    // Search vertically only after investigating the radar bearing at street
+    // level. Radar has no height channel. A sighting can identify a specific deck.
+    bool navigateTower(bool visible, float seenZ) {
+        auto& t = *agent.tower;
+        auto& climb = agent.climb;
+        auto* streets = agent.streets;
+        climb.cooldown -= dt;
+        if (climb.phase == Climb::Walking) {
+            if (bot.m_onGround) climb.level = t.floorAt(pos,z);
+            if (bot.m_climbing) {
+                climb.begin(climb.level ? 0 : 1);
+            } else if (visible) {
+                climb.lastSeen = t.floorAt(brain.target, seenZ);
+                climb.wait = 0;
+                return false;
+            } else {
+                bool near = (brain.target - t.shaft).length() < 4.2f;
+                int known = brain.memory > 0 ? climb.lastSeen : 0;
+                int here = climb.level;
+                if (!here) {
+                    if (!near || climb.cooldown > 0) {
+                        climb.wait = 0;
+                        return false;
+                    }
+                    Point base = t.entry(0);
+                    if (streets->goal != streets->cell(base)) streets->route(base);
+                    if (!streets->arrived(pos)) return false;
+                    climb.wait += dt;
+                    if (climb.wait < .9f && !known) return false;
+                    climb.begin(known ? known : 1);
+                } else {
+                    auto& map = t.deck(here);
+                    climb.wait += dt;
+                    bool search = agent.opponent >= 0 && near && climb.wait < 2.4f && (!known || here == known);
+                    Point spot = search ? t.shaft + t.stops[here].lookout : t.entry(here);
+                    if (map.goal != map.nearest(spot)) map.route(spot);
+                    // On the narrow top deck, let Mount align along the lip
+                    // instead of running diagonally toward the open shaft.
+                    Point gap = spot - pos;
+                    bool align = here == 3 && !search && fabsf(gap.y) < .16f &&
+                                 fabsf(gap.x) < .48f && map.walkable(pos, spot);
+                    if (!align && !map.arrived(pos)) {
+                        float yaw = turn(bot, map.steer(pos) - pos);
+                        input.lookRight = clampTurn(yaw, dt * Brain::turnSpeed);
+                        input.lookUp = clampTurn(bot.m_pitch, dt * 2.5f);
+                        if (fabsf(yaw) < .42f) input.held |= NATIVE_ACTION_FORWARD;
+                        return true;
+                    }
+                    if (search) {
+                        input.lookRight = dt * Brain::turnSpeed;
+                        input.lookUp = clampTurn(bot.m_pitch, dt * 2.5f);
+                        return true;
+                    }
+                    int next = near && here < t.levels ? here + 1 : 0;
+                    climb.begin(known && known != here ? known : next);
+                }
             }
-        } else if (shoot && !grenade && (!rocket || range >= 5)) input.held |= NATIVE_ACTION_FIRE;
+        }
+        auto c = climb.step(t, pos, z, dt, bot.m_climbing, bot.m_onGround);
+        float yaw = turn(bot, c.face);
+        input.lookRight = clampTurn(yaw, dt * Brain::turnSpeed);
+        input.lookUp = clampTurn(bot.m_pitch + c.pitch, dt * 2.5f);
+        if (fabsf(yaw) < .05f) move(c.forward, c.strafe);
+        if (climb.phase == Climb::Walking) {
+            streets->route(brain.target);
+            brain.checkIn = brain.escape = 0;
+        }
+        return true;
+    }
+    // Once a bot mounts, finish the crossing before reacting to another
+    // contact. The game can also attach a player during a combat sidestep.
+    bool navigateLadder(bool walking) {
+        auto& route = *agent.route;
+        auto& ride = agent.ride;
+        if (ride.phase == Ride::Idle) {
+            int ladder = -1, to = 0;
+            if (bot.m_climbing) {
+                for (int i = 0; i < arena->ladderCount; ++i) {
+                    auto& l = arena->ladders[i];
+                    if (!l.near(pos, z)) continue;
+                    ladder = i;
+                    // Step back onto the nearer floor on an accidental mount.
+                    to = z > (l.low + l.high) * .5f;
+                    break;
+                }
+            } else if (walking && bot.m_onGround && route.crossing(route.here)) {
+                ladder = arena->shaft[route.here] - 1;
+                const auto& l = arena->ladders[ladder];
+                to = route.here == l.node[0];
+                for (int i = 0; i < g_NumPlayers; ++i) {
+                    auto* other = g_scene.GetPlayer(i);
+                    if (!other || other == &bot || other->m_dead) continue;
+                    const auto* p = other->m_tm.m[3];
+                    const auto& active = agents[i].ride;
+                    if ((active.phase != Ride::Idle && active.ladder == ladder) ||
+                        (other->m_climbing && l.near({p[0], p[1]}, p[2]))) {
+                        route.blocked[ladder] = brain.clock + 5;
+                        route.route(brain.target);
+                        return true;
+                    }
+                }
+            }
+            if (ladder < 0) return false;
+            ride.start(ladder, to, z);
+            if (bot.m_climbing) ride.phase = Ride::Travel;
+            brain.cover.finish();
+            brain.loseSight();
+            brain.stepLeft = brain.escape = brain.checkIn = agent.scanning = 0;
+        }
+        const auto& l = arena->ladders[ride.ladder];
+        float yaw = turn(bot, ride.face(l));
+        input.lookRight = clampTurn(yaw, dt * 4);
+        input.lookUp = clampTurn(bot.m_pitch + (ride.to ? .48f : -.48f), dt * 3);
+        auto c = ride.step(l, pos, z, dt, fabsf(yaw) < .045f, bot.m_climbing, bot.m_onGround);
+        move(c.forward, c.strafe);
+        if (c.jump) input.held |= NATIVE_ACTION_JUMP;
+        if (ride.phase == Ride::Idle) {
+            route.blocked[ride.ladder] = brain.clock + (ride.failed ? 10 : 3);
+            route.resetGoal();
+            brain.retries = 0;
+            brain.searching = brain.sampleIn = brain.memory = 0;
+        }
+        return true;
     }
 
-    if (sheltered) {
-        brain.checkIn = brain.escape = brain.stepLeft = 0;
-        if (cover.phase == Cover::Hold) return;
-        Point goal = cover.phase == Cover::Retreat ? cover.hide : cover.edge;
-        float angle = turn(*bot, goal - pos);
-        if (cosf(angle) > .4f) input.held |= NATIVE_ACTION_FORWARD;
-        if (cosf(angle) < -.4f) input.held |= NATIVE_ACTION_BACK;
-        if (sinf(angle) > .4f) input.held |= NATIVE_ACTION_RIGHT;
-        if (sinf(angle) < -.4f) input.held |= NATIVE_ACTION_LEFT;
-        return;
+    bool chooseOpponent(int port) {
+        const bool sample = g_Shell.m_players[port].m_radar && brain.sampleIn <= dt;
+        Opponents options{agent.opponent};
+        // Rotate the tie break with the shooter. Slot zero has no preference.
+        for (int offset = 1; offset < g_NumPlayers; ++offset) {
+            int other = (port + offset) % g_NumPlayers;
+            auto* player = g_scene.GetPlayer(other);
+            if (!player || player->m_dead || player->m_deathTime > 0) continue;
+            const auto* p = player->m_tm.m[3];
+            Point delta{p[0] - pos.x, p[1] - pos.y};
+            float bearing = turn(bot, delta);
+            CVector3 torso(p[0], p[1], p[2] + player->m_eyeHeight * .62f);
+            bool seen = fabsf(bearing) < 1.12f && clear(world, CVolFiber(eye, torso), 3);
+            if (seen || agent.skipUntil[other] <= brain.clock)
+                options.consider(other, delta.length(), bearing, seen, sample);
+        }
+        agent.retarget(options.pick(brain.memory > dt || brain.cover.phase != Cover::Exposed));
+        return options.sight >= 0;
     }
-    float turnLimit = agent.route && agent.route->doorway ? .12f : .7f;
-    bool moving = !visible && !close && fabsf(yaw) < turnLimit;
-    int escape = brain.recover(*streets, pos, dt, moving);
-    auto* f = bot->m_tm.m[1];
-    if ((rocket || grenade) && visible && !climb.level && range < 6 && fabsf(yaw) < .5f &&
-        streets->walkable(pos, pos - Point{f[0], f[1]} * 1.1f)) {
-        input.held |= NATIVE_ACTION_BACK;
-        return;
+
+    // Track stalls only on multi-level maps. A radar dot may be on another floor.
+    void checkProgress(bool close, bool searching) {
+        auto& route = *agent.route;
+        if (route.stalled(pos, searching && !close && route.goal)) {
+            route.route(brain.target, route.next[route.here]);
+            ++brain.retries;
+            brain.escape = .28f;
+        }
+        bool nearby = brain.tracking && (brain.target - pos).length() < 5.f;
+        bool circling = route.searchUntil <= brain.clock && (close || nearby);
+        if (searching && agent.opponent >= 0 && (circling || brain.retries >= 3)) {
+            agent.scanning += dt;
+            if (agent.scanning > 3.5f) {
+                agent.skipUntil[agent.opponent] = brain.clock + 6;
+                brain.retries = 0;
+                brain.sampleIn = 0;
+            }
+        } else agent.scanning = 0;
     }
-    bool advance = !climb.level && visible && !reloading && bot->m_onGround &&
-        brain.approach(*streets, pos, {f[0], f[1]}, range, yaw);
-    int side = brain.sidestep(dt, !climb.level && visible && !advance, yaw, reloading, [&](int sign, float distance) {
-        auto* r = bot->m_tm.m[0];
-        Point end = pos + Point{r[0], r[1]} * (sign * distance);
-        if (!bot->m_onGround || !streets->walkable(pos, end)) return false;
-        CVector3 peek(end.x, end.y, eye.z);
-        return reloading || clear(*world, CVolFiber(peek, chest), 3);
-    });
-    if (side) {
-        input.held |= side > 0 ? NATIVE_ACTION_RIGHT : NATIVE_ACTION_LEFT;
-    } else if (!visible && escape) {
-        input.held |= NATIVE_ACTION_BACK | (escape > 0 ? NATIVE_ACTION_RIGHT : NATIVE_ACTION_LEFT);
-        input.lookRight = 0;
-    } else if (moving || advance) input.held |= NATIVE_ACTION_FORWARD;
-}
+
+    template<class Map>
+    void maneuver(Map& map, const Loadout& weapon, const CVector3& chest,
+                  float yaw, float range, bool visible, bool close) {
+        if (cover.phase != Cover::Exposed) {
+            brain.checkIn = brain.escape = brain.stepLeft = 0;
+            if (cover.phase == Cover::Hold) return;
+            Point goal = cover.phase == Cover::Retreat ? cover.hide : cover.edge;
+            float angle = turn(bot, goal - pos);
+            move(cosf(angle), sinf(angle), .4f);
+            return;
+        }
+        float turnLimit = agent.route && agent.route->doorway ? .12f : .7f;
+        bool moving = !visible && !close && fabsf(yaw) < turnLimit;
+        int escape = brain.recover(map, pos, dt, moving);
+        Point forward{bot.m_tm.m[1][0], bot.m_tm.m[1][1]};
+        if (weapon.kind != Payload::Round && visible && !agent.climb.level && range < 6 && fabsf(yaw) < .5f &&
+            map.walkable(pos, pos - forward * 1.1f)) {
+            input.held |= NATIVE_ACTION_BACK;
+            return;
+        }
+        bool advance = !agent.climb.level && visible && !weapon.reloading && bot.m_onGround &&
+            brain.approach(map, pos, forward, range, yaw);
+        int side = brain.sidestep(dt, !agent.climb.level && visible && !advance, yaw, weapon.reloading, [&](int sign, float distance) {
+            auto* r = bot.m_tm.m[0];
+            Point end = pos + Point{r[0], r[1]} * (sign * distance);
+            if (!bot.m_onGround || !map.walkable(pos, end)) return false;
+            CVector3 peek(end.x, end.y, eye.z);
+            return weapon.reloading || clear(world, CVolFiber(peek, chest), 3);
+        });
+        if (side) move(0, side);
+        else if (!visible && escape) {
+            move(-1, escape);
+            input.lookRight = 0;
+        } else if (moving || advance) input.held |= NATIVE_ACTION_FORWARD;
+    }
+
+    template<class Map>
+    void drive(Map* streets, int port) {
+        auto* tower = agent.tower;
+        auto& climb = agent.climb;
+        if (bot.m_dead || bot.m_deathTime > 0) return agent.respawn();
+        brain.skill = difficulty(EnhancedBotSkill(port));
+        brain.clock += dt;
+        if (agent.route) {
+            agent.route->clock = brain.clock;
+            if (navigateLadder(false)) return;
+        }
+        bot.m_camera.GetPosition(eye);
+        bool visible = chooseOpponent(port);
+        bool alive = agent.opponent >= 0;
+        bool radarOn = alive && g_Shell.m_players[port].m_radar;
+        auto* opponent = alive ? g_scene.GetPlayer(agent.opponent) : &bot;
+        const auto* h = opponent->m_tm.m[3];
+        Point target{h[0], h[1]};
+        float range = fmaxf(.1f, (target - pos).length());
+        CVector3 chest(h[0], h[1], h[2] + opponent->m_eyeHeight * .62f);
+        if (!alive || bot.m_climbing) cover.finish();
+        if (visible && agent.route) {
+            agent.route->seenZ = h[2] - .4f;
+            agent.route->seenUntil = brain.clock + 2.5f;
+            agent.route->searchUntil = 0;
+        }
+        if (cover.phase == Cover::Exposed || visible)
+            brain.seek(*streets, pos, starts, numStarts, dt, visible, radarOn, target);
+        if (agent.route && !visible && !brain.throwFrames && cover.phase == Cover::Exposed &&
+            navigateLadder(true)) return;
+        if (cover.phase == Cover::Exposed && tower && tower->levels &&
+            navigateTower(visible, h[2])) {
+            brain.loseSight();
+            brain.stepLeft = 0;
+            return;
+        }
+        const Loadout weapon{bot.GetCurrentWeapon()};
+        brain.preferredRange = idealRange(weapon.type);
+        if (weapon.kind != Payload::Grenade) brain.throwFrames = 0;
+        if (!climb.level && !brain.throwFrames) {
+            CVector3 threat(h[0], h[1], h[2] + opponent->m_eyeHeight);
+            useCover(*streets, threat, visible, weapon);
+        }
+        bool sheltered = cover.phase != Cover::Exposed;
+        bool close = streets->arrived(pos);
+        if (agent.route) checkProgress(close, !visible && !sheltered);
+        if (visible) brain.observe(dt, pos, target, chest.z, weapon.speed());
+        // Scan on arrival. Radar gives a destination, never a firing solution.
+        float yaw;
+        float up = bot.m_pitch;
+        if (visible || brain.throwFrames > 0) {
+            Point aim = brain.aim - pos;
+            yaw = turn(bot, aim);
+            up += atan2f(brain.aimZ - eye.z, fmaxf(.1f, aim.length()));
+            if (weapon.kind == Payload::Grenade) up += fminf(.22f, fmaxf(0, (aim.length() - 11) * .022f));
+        } else if (sheltered) {
+            yaw = turn(bot, brain.aim - pos);
+        } else {
+            yaw = close ? 1.5f * dt : turn(bot, streets->steer(pos) - pos);
+        }
+        input.lookRight = clampTurn(yaw, dt * Brain::turnSpeed);
+        input.lookUp = clampTurn(up, dt * 2.5f);
+        float refire = weapon.props ? fmaxf(0, weapon.props->m_refireRate) : 0;
+        bool shoot = brain.fire(dt, visible, yaw, up, range, refire);
+        brain.reloadIn -= dt;
+        if (weapon.kind == Payload::Grenade &&
+            brain.throwGrenade(dt, bot.m_grenadeHoldTime, range, shoot && !weapon.reloading && !sheltered)) {
+            input.held |= NATIVE_ACTION_FIRE;
+            return;
+        }
+        weapon.trigger(input, brain, visible, shoot, range);
+        maneuver(*streets, weapon, chest, yaw, range, visible, close);
+    }
+};
 
 } // namespace duel
 
@@ -552,12 +566,13 @@ void EnhancedBotInput(int port, float frames, NativeInput& input) {
             }
         }
     }
+    BotFrame frame{agent, *bot, *world, input, pos, b[2], fminf(frames, 4.f) / 59.94f};
     if (arena) {
         if (!arena->count) return;
         if (agent.ride.phase == Ride::Idle) agent.route->locate(pos, b[2] - .4f);
-        drive(agent.route, port, frames, input, bot, world);
+        frame.drive(agent.route, port);
     } else if (agent.streets->count) {
-        drive(agent.streets, port, frames, input, bot, world);
+        frame.drive(agent.streets, port);
     }
 }
 

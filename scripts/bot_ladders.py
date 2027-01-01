@@ -1,14 +1,10 @@
 """Route bots up and down each ladder and through multilevel walking routes."""
 
 import concurrent.futures
-import os
-import subprocess
-import tempfile
-import time
+from pathlib import Path
 
-from game_probe import build, skip_intro
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe, skip_intro
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "bot-check" / "floors"
@@ -92,14 +88,14 @@ ROUTE = r"""
         const auto& l = arena->ladders[number-1];
         dest = {path.point(l.node[goingUp]), l.floor[goingUp]};
         // Require attachment in mid-shaft. A fall to the right floor fails.
-        if (bot->m_climbing && l.near(pos,b[2]) && agent.ride.to == goingUp &&
-            b[2] > l.floor[0] + 1.5f && b[2] < l.floor[1] - .8f) attached[port] = true;
+        if (bot.m_climbing && l.near(pos,z) && agent.ride.to == goingUp &&
+            z > l.floor[0] + 1.5f && z < l.floor[1] - .8f) attached[port] = true;
     }
-    if (agent.ride.phase == Ride::Idle && bot->m_onGround && !bot->m_climbing &&
-        (walk || attached[port]) && fabsf(b[2] - .4f - dest.z) < .8f &&
+    if (agent.ride.phase == Ride::Idle && bot.m_onGround && !bot.m_climbing &&
+        (walk || attached[port]) && fabsf(z - .4f - dest.z) < .8f &&
         (pos - dest.point).length() < (walk ? .75f : 2.5f)) {
         fprintf(stderr,"[floor] port=%d leg=%d attached=%d z=%.2f time=%.2f\n",
-                port,++leg[port],attached[port],b[2],brain.clock);
+                port,++leg[port],attached[port],z,brain.clock);
         attached[port] = false;
         path.resetGoal();
         wait[port] = brain.clock + (walk ? 0 : 3.2f);
@@ -108,7 +104,7 @@ ROUTE = r"""
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "Moh2":
         source = skip_intro(source)
         source = replace_once(source, "int main() {", """
@@ -147,30 +143,14 @@ int main() {""")
     return FIXTURE + replace_once(source, '#include "BotScene.hpp"', header)
 
 
-def run(module, stage, routes):
+def run(module: Path, stage: int, routes: tuple[int, ...]) -> None:
     label = f"7_{stage}-" + "-".join(map(str, routes))
     log = OUT / (label + ".log")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FE_", "FRONTLINE_"))}
-    with tempfile.TemporaryDirectory(dir=OUT) as card, log.open("w") as stream:
-        env.update(FRONTLINE_CARD_A=card, FRONTLINE_GAME_IMAGE=str(module), FE_SMOKE="1", FE_MISSION="1",
-                   FRONTLINE_MODE="classic", FRONTLINE_RENDERER="modern", FRONTLINE_RESOLUTION="480",
-                   FE_ARENA=str(stage), FE_COUNT=str(len(routes)))
-        for port, number in enumerate(routes, 1):
-            env[f"FE_ROUTE{port}"] = str(number)
-        with subprocess.Popen([RUNNER, DISC, "55" if stage in (4, 5) else "32", "-", ""],
-                              env=env, stdout=stream, stderr=subprocess.STDOUT) as proc:
-            try:
-                deadline = time.monotonic() + 180
-                while proc.poll() is None and time.monotonic() < deadline:
-                    time.sleep(.5)
-                    if log.read_text(errors="replace").count(" leg=2 ") == len(routes):
-                        break
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-        if os.listdir(card):
-            raise ValueError("Unexpected card write")
-    text = log.read_text(errors="replace")
+    route_ids = {f"FE_ROUTE{i}": n for i, n in enumerate(routes, 1)}
+    text = run_probe(module, log, 55 if stage in (4, 5) else 32, timeout=180,
+                     until=lambda trace: trace.count(" leg=2 ") == len(routes),
+                     options=dict(FE_MISSION=1,
+                                  FE_ARENA=stage, FE_COUNT=len(routes), **route_ids))
     for port in range(1, len(routes) + 1):
         for leg in (1, 2):
             if f"[floor] port={port} leg={leg} attached={int(stage not in (4, 5))}" not in text:

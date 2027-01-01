@@ -124,7 +124,7 @@ int main() {
 
 @unittest.skipUnless(sys.platform == "darwin", "requires Metal")
 class ParticleTests(unittest.TestCase):
-    def test_seed_corners_and_rgba(self):
+    def test_seed_corners_and_rgba(self) -> None:
         shader = (APPLE / "ParticleShader.hpp").read_text().split("vertex VOut", 1)[0]
         source = "#include <metal_stdlib>\nusing namespace metal;\n" + shader + KERNEL
         with tempfile.TemporaryDirectory() as tmp:

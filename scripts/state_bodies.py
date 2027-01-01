@@ -1,13 +1,9 @@
 """Restore a real retained pose and a pending enemy fade twice on Seaside."""
-import os
-import subprocess
-import tempfile
 
 import body_benchmark as bodies
 import mission_check as mission
-from game_probe import build
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "state-bodies"
@@ -21,7 +17,7 @@ POINT = r"""
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     source = bodies.instrument(name, source, fixed=True)
     if name != "Moh2":
         return source
@@ -34,7 +30,7 @@ def instrument(name, source):
     return replace_once(source, "            states::point();", POINT)
 
 
-def validate(text):
+def validate(text: str) -> None:
     trace = bodies.STATE.findall(text)
     starts = [i for i, t in enumerate(trace) if t.startswith("tick 2551 ")]
     if len(starts) != 3 or text.count("[states] verify differences=0\n") != 2:
@@ -50,25 +46,14 @@ def validate(text):
             raise ValueError(f"Expected {want} retained poses at frame {frame}")
 
 
-def main():
+def main() -> None:
     verify(DISC)
     OUT.mkdir(exist_ok=True)
     names = ("Moh2", "input", "Soldier_object", "objcreate")
     module = build(OUT, names, instrument)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))}
-    path = OUT / "seaside.log"
-    with tempfile.TemporaryDirectory(dir=OUT) as folder, path.open("w") as log:
-        env.update(
-            FRONTLINE_GAME_IMAGE=str(module), FRONTLINE_CARD_A=folder, FRONTLINE_MODE="classic",
-            FRONTLINE_RESOLUTION="480", FRONTLINE_MSAA="1", FRONTLINE_WIDESCREEN="16:10",
-            FRONTLINE_RENDERER="modern", FE_SMOKE="1", FE_BODIES="1",
-            FE_MISSION="1", FE_STATE_CHECK="1",
-        )
-        subprocess.run([RUNNER, DISC, "73", "-", ""], env=env, stdout=log,
-                       stderr=subprocess.STDOUT, timeout=110, check=True)
-        if os.listdir(folder):
-            raise ValueError("Unexpected card write")
-    validate(path.read_text(errors="replace"))
+    validate(run_probe(module, OUT / "seaside.log", 73, timeout=110,
+                       options=dict(
+                           FRONTLINE_WIDESCREEN="16:10", FE_BODIES=1, FE_MISSION=1, FE_STATE_CHECK=1)))
     print("Seaside retained poses and 180 events matched on both replays")
 
 

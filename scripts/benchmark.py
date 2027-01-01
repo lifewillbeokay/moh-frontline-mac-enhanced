@@ -4,14 +4,14 @@ import argparse
 import itertools
 import json
 import math
-import os
 import re
 import subprocess
-import tempfile
 from pathlib import Path
 from statistics import mean
+from typing import TypedDict
 
-from smoke import DISC, ROOT, RUNNER, SAMPLE, campaign_inputs, walked
+from game_probe import DISC, ROOT, build, run_probe
+from smoke import SAMPLE, campaign_inputs, walked
 from verify import verify
 
 NTSC = 60000 / 1001
@@ -20,14 +20,18 @@ COST = re.compile(r"\[perf\] [\d.]+ fps .*? cpu ([\d.]+) \| gpu ([\d.]+)")
 COMPARE = re.compile(r"\[nativeverify\] (\d+) frame copies compared, (\d+) differed")
 
 
-def percentile(values, percent):
+def percentile(values: list[float], percent: float) -> float:
     return sorted(values)[math.ceil(len(values) * percent / 100) - 1]
 
 
-def measure(trace, start, stop, hz):
-    """Wall-clock window in seconds. Count each simulation delta once."""
-    steps, shows, cpu, gpu = [], [], [], []
-    current = 0
+Event = tuple[float, int, float]
+
+
+def sample_window(trace: str, start: float, stop: float) -> tuple[list[Event], list[Event], list[float], list[float]]:
+    steps: list[Event] = []
+    shows: list[Event] = []
+    cpu, gpu = [], []
+    current = 0.0
     for line in trace.splitlines():
         if line.startswith(("[step] ", "[show] ")):
             kind, micros, serial, value = line.split()
@@ -53,6 +57,34 @@ def measure(trace, start, stop, hz):
     if any(dt < 1 or not dt.is_integer() for _, _, dt in steps):
         raise ValueError("Unexpected fractional or zero scene delta")
 
+    return steps, shows, cpu, gpu
+
+
+class HardwareTimes(TypedDict, total=False):
+    cpu_ms: float
+    gpu_ms: float
+
+
+class Window(HardwareTimes):
+    seconds: list[float]
+    updates_hz: float
+    ticks: int
+    retraces: int
+    speed_percent: float
+    combined_steps: int
+    callbacks_hz: float
+    distinct_fps: float
+    repeats: int
+    p95_ms: float
+    p99_ms: float
+    max_ms: float
+    over_25ms: int
+    over_50ms: int
+
+
+def measure(trace: str, start: float, stop: float, hz: float) -> Window:
+    """Wall-clock window in seconds. Count each simulation delta once."""
+    steps, shows, cpu, gpu = sample_window(trace, start, stop)
     # The first step's dt belongs to the interval BEFORE the first timestamp.
     elapsed = steps[-1][0] - steps[0][0]
     ticks = int(sum(dt for _, _, dt in steps[1:]))
@@ -70,35 +102,33 @@ def measure(trace, start, stop, hz):
             f"Expected {hz} display callbacks per second, observed {rate:.2f}"
         )
 
-    fresh = [shows[0][0]]
-    for prior, shown in itertools.pairwise(shows):
-        if prior[1] != shown[1]:
-            fresh.append(shown[0])
+    fresh = [shows[0][0]] + [b[0] for a, b in itertools.pairwise(shows) if a[1] != b[1]]
     if len(fresh) < 2:
         raise ValueError("No new frames")
     gaps = [1000 * (b - a) for a, b in itertools.pairwise(fresh)]
-    result = {
+    result: Window = {
         "seconds": [start, stop],
-        "updates_hz": (len(steps) - 1) / elapsed,
+        "updates_hz": round((len(steps) - 1) / elapsed, 3),
         "ticks": ticks,
         "retraces": retraces,
-        "speed_percent": speed * 100,
+        "speed_percent": round(speed * 100, 3),
         "combined_steps": sum(dt > 1 for _, _, dt in steps[1:]),
-        "callbacks_hz": rate,
-        "distinct_fps": (len(fresh) - 1) / span,
+        "callbacks_hz": round(rate, 3),
+        "distinct_fps": round((len(fresh) - 1) / span, 3),
         "repeats": len(shows) - len(fresh),
-        "p95_ms": percentile(gaps, 95),
-        "p99_ms": percentile(gaps, 99),
-        "max_ms": max(gaps),
+        "p95_ms": round(percentile(gaps, 95), 3),
+        "p99_ms": round(percentile(gaps, 99), 3),
+        "max_ms": round(max(gaps), 3),
         "over_25ms": sum(ms > 25 for ms in gaps),
         "over_50ms": sum(ms > 50 for ms in gaps),
     }
     if cpu:
-        result.update(cpu_ms=mean(cpu), gpu_ms=mean(gpu))
-    return {k: round(v, 3) if isinstance(v, float) else v for k, v in result.items()}
+        result["cpu_ms"] = round(mean(cpu), 3)
+        result["gpu_ms"] = round(mean(gpu), 3)
+    return result
 
 
-def copy_fixture(path, card):
+def copy_fixture(path: Path, card: Path) -> str:
     # Accept only a single two-block US profile. Never mount the source
     # directory, and never let the runner write back into the original.
     with path.open("rb") as stream:
@@ -115,7 +145,7 @@ def copy_fixture(path, card):
     return data[14:17].decode("ascii")
 
 
-def analyze(trace, renderer, scene, hz, fixture=False):
+def analyze(trace: str, renderer: str, scene: str, hz: int, fixture: bool = False) -> dict[str, object]:
     metal = renderer == "metal"
     parity = scene == "parity"
     level = "6_2" if scene == "bunker" else "6_1"
@@ -125,8 +155,7 @@ def analyze(trace, renderer, scene, hz, fixture=False):
         f"[check] opened {level}",
         "[check] Metal samples=1",
     ]
-    if fixture:
-        markers.append("[bench] profile load=1")
+    markers += ["[bench] profile load=1"] if fixture else []
     lines = set(trace.splitlines())
     for marker in markers:
         if marker not in lines:
@@ -163,7 +192,7 @@ def analyze(trace, renderer, scene, hz, fixture=False):
         if scene == "omaha"
         else [(55, 90)]
     )
-    result = {
+    result: dict[str, object] = {
         "renderer": renderer,
         "scene": scene,
         "hz": hz,
@@ -171,15 +200,14 @@ def analyze(trace, renderer, scene, hz, fixture=False):
         "walked": moved,
         "windows": [measure(trace, a, b, hz) for a, b in windows],
     }
-    if fixture:
-        result["profile_loaded"] = True
+    result.update({"profile_loaded": True} if fixture else {})
     return result
 
 
-def fill_states(name, source):
+def fill_states(name: str, source: str) -> str:
     # Only in the private instrumented .so. Keep the normal game clock and
     # the same campaign inputs. Fill all six slots before measurement.
-    from overlay import replace_once
+    from sources import replace_once
 
     return replace_once(
         source,
@@ -191,7 +219,7 @@ def fill_states(name, source):
     )
 
 
-def check_slots(trace):
+def check_slots(trace: str) -> int:
     saved = re.findall(r"^\[states\] save (\d) result=1 bytes=(\d+)", trace, re.M)
     if [i for i, _ in saved] != list("012345") or "[states] load" in trace:
         raise ValueError("Expected one save per slot and no loads")
@@ -202,70 +230,32 @@ def check_slots(trace):
     return sum(int(n) for _, n in saved)
 
 
-def run(args, path):
+def run(args: argparse.Namespace, path: Path) -> None:
     verify(DISC)
     OUT.mkdir(exist_ok=True)
-    env = {
-        k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
-    }
-    if args.states:
-        from game_probe import build
-
-        env["FRONTLINE_GAME_IMAGE"] = str(build(OUT, ("Moh2",), fill_states))
+    module = build(OUT, ("Moh2",), fill_states) if args.states else None
     seconds = {"omaha": 180, "bunker": 95, "parity": 68}[args.scene]
-    with tempfile.TemporaryDirectory(dir=OUT) as private:
-        if args.save:
-            env["FE_FIXTURE_SLOT"] = copy_fixture(args.save, Path(private))
-        env.update(
-            FRONTLINE_CARD_A=private,
-            FRONTLINE_MODE="classic",
-            FRONTLINE_MSAA="1",
-            FRONTLINE_PERF="1",
-            FE_SMOKE="1",
-            FE_BENCHMARK="1",
-            FE_MISSION="1",
-            FRONTLINE_RESOLUTION="480" if args.scene == "parity" else "1440",
-            FRONTLINE_WIDESCREEN="16:10",
-            FRONTLINE_HFR_RATE=str(args.hz),
-            FRONTLINE_OFFSCREEN_SIZE="2560x1600",
-            FRONTLINE_RENDERER="modern" if args.renderer == "metal" else "gx",
-        )
-        if args.spatial:
-            env.update(FE_SPATIAL="1", FRONTLINE_AUDIO_LOG="1")
-        if args.cpu_particles:
-            env["FRONTLINE_PARTICLES"] = "direct"
-        if args.scene == "bunker":
-            env["FE_SECOND_STAGE"] = "1"
-        if args.scene == "parity":
-            env["FRONTLINE_NATIVE_VERIFY"] = "1"
-        with path.open("w") as log:
-            subprocess.run(
-                [RUNNER, DISC, str(seconds), "-", campaign_inputs()],
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                env=env,
-                check=True,
-                timeout=seconds + 55,
-            )
+    audio = 1 if args.spatial else None
+    run_probe(module, path, seconds, timeout=seconds + 55, inputs=campaign_inputs(),
+              prepare=(lambda card: copy_fixture(args.save, card)) if args.save else None,
+              options=dict(
+                  FRONTLINE_PERF=1, FE_BENCHMARK=1, FE_MISSION=1,
+                  FRONTLINE_RESOLUTION=480 if args.scene == "parity" else 1440,
+                  FRONTLINE_WIDESCREEN="16:10", FRONTLINE_HFR_RATE=args.hz,
+                  FRONTLINE_OFFSCREEN_SIZE="2560x1600",
+                  FRONTLINE_RENDERER="modern" if args.renderer == "metal" else "gx", FE_SPATIAL=audio,
+                  FRONTLINE_AUDIO_LOG=audio, FRONTLINE_PARTICLES="direct" if args.cpu_particles else None,
+                  FE_SECOND_STAGE=1 if args.scene == "bunker" else None,
+                  FRONTLINE_NATIVE_VERIFY=1 if args.scene == "parity" else None))
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--renderer", choices=("gx", "metal"), default="metal")
-    p.add_argument(
-        "--hz",
-        type=int,
-        choices=(60, 120),
-        default=60,
-        help="Offscreen presentation rate only",
-    )
+    p.add_argument("--hz", type=int, choices=(60, 120), default=60, help="Offscreen presentation rate only")
     p.add_argument("--scene", choices=("omaha", "bunker", "parity"), default="omaha")
-    p.add_argument(
-        "--save", type=Path, help="Copy a trusted US GCI into a temporary slot A"
-    )
-    p.add_argument(
-        "--read", type=Path, help="Analyze a previous log instead of launching"
-    )
+    p.add_argument("--save", type=Path, help="Copy a trusted US GCI into a temporary slot A")
+    p.add_argument("--read", type=Path, help="Analyze a previous log instead of launching")
     p.add_argument("--spatial", action="store_true", help="Exercise directional headphone rendering")
     p.add_argument("--states", action="store_true", help="Fill all six slots on D-Day")
     p.add_argument("--cpu-particles", action="store_true",
@@ -277,29 +267,18 @@ def main():
         p.error("--states requires the Omaha route")
     if args.scene == "parity" and args.renderer != "metal":
         p.error("Parity requires the Metal renderer")
-    label = f"{args.scene}-{args.renderer}-{args.hz}" + ("-card" if args.save else "")
-    if args.spatial:
-        label += "-spatial"
-    if args.states:
-        label += "-states"
-    if args.cpu_particles:
-        label += "-cpu-particles"
+    suffixes = (("card", args.save), ("spatial", args.spatial), ("states", args.states),
+                ("cpu-particles", args.cpu_particles))
+    label = f"{args.scene}-{args.renderer}-{args.hz}" + "".join("-" + name for name, on in suffixes if on)
     path = args.read or OUT / (label + ".log")
     try:
         if not args.read:
             run(args, path)
         trace = path.read_text(errors="replace")
-        summary = analyze(
-            trace,
-            args.renderer,
-            args.scene,
-            args.hz,
-            args.save is not None,
-        )
-        if args.scene == "omaha" and args.renderer == "metal" and not args.read:
-            used_gpu = "[particles] Metal instances=" in trace
-            if used_gpu == args.cpu_particles:
-                raise ValueError("Unexpected particle path")
+        summary = analyze(trace, args.renderer, args.scene, args.hz, args.save is not None)
+        check_particles = args.scene == "omaha" and args.renderer == "metal" and not args.read
+        if check_particles and ("[particles] Metal instances=" in trace) == args.cpu_particles:
+            raise ValueError("Unexpected particle path")
         if args.spatial:
             counts = re.findall(r"\[spatial\] (\d+) directional voices", trace)
             if not any(map(int, counts)) or "[spatial] Render failed" in trace:

@@ -1,15 +1,12 @@
 """Force the D-Day bunker mixer to catch up in a private, silent test build."""
 
-import os
 import re
-import subprocess
 import tempfile
 from pathlib import Path
 
-from game_probe import build
+from game_probe import DISC, ROOT, build, run_probe
 from mission_check import instrument as mission
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from sources import replace_once
 from verify import verify
 
 DRIVER = "ea/snd/snddrv.c"
@@ -30,7 +27,7 @@ TRACE = r"""
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "Moh2":
         return mission(name, source)
     source = "#include <stdio.h>\n#include <unistd.h>\n" + source
@@ -45,23 +42,11 @@ def instrument(name, source):
     return replace_once(source, wake, TRACE + wake)
 
 
-def run(module, enhanced):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))}
-    with tempfile.TemporaryDirectory(dir=ROOT) as card:
-        env.update(
-            FRONTLINE_CARD_A=card, FRONTLINE_GAME_IMAGE=str(module),
-            FRONTLINE_MODE="classic", FRONTLINE_RENDERER="modern", FRONTLINE_RESOLUTION="480",
-            FRONTLINE_MSAA="1", FRONTLINE_AUDIO_LOG="1", FE_SMOKE="1",
-        )
-        if enhanced:
-            env["FE_MISSION"] = "1"
-        result = subprocess.run(
-            [RUNNER, DISC, "15", "-", "6:@FORWARD+2,10:@FIRE+0.4"],
-            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45, check=True,
-        )
-        if os.listdir(card):
-            raise ValueError("Unexpected card write")
-    log = result.stdout.decode(errors="replace")
+def run(module: Path, enhanced: bool) -> None:
+    log = run_probe(module, module.with_suffix(".log"), 15, timeout=45,
+                    inputs="6:@FORWARD+2,10:@FIRE+0.4",
+                    options=dict(FRONTLINE_AUDIO_LOG=1,
+                                 FE_MISSION=1 if enhanced else None))
     record = re.search(r"\[mix-test\] reads=(\d+) mixes=(\d+) stale=(\d+) server=(\d+)", log)
     if not record or "[test] level 0 6 2 difficulty" not in log:
         raise ValueError("Missing bunker or driver trace")

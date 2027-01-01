@@ -2,23 +2,18 @@
 
 import argparse
 import math
-import os
 import re
 import subprocess
-import tempfile
-from pathlib import Path
 
+from game_probe import DISC, ROOT, run_probe
 from verify import verify
 
-ROOT = Path(__file__).resolve().parents[1] / ".build"
-DISC = ROOT / "local/disc"
-RUNNER = ROOT / "mac/apps/headless/frontline_headless"
 SAMPLE = re.compile(
     r"\[check\] classic=(\d+) scale=(\d+) aa=(\d+) frame=(\d+)x(\d+) visible=(\d+) playing=(\d+)"
 )
 
 
-def walked(text):
+def walked(text: str) -> bool:
     # World coordinates change on the landing craft even with no input.
     # Compare positions within a single forward hold, off scripted paths.
     start = None
@@ -50,7 +45,8 @@ ASPECTS = {
 }
 
 
-def validate(text, scale, aa, campaign, aspect="4:3", hud="edges"):
+def validate(text: str, scale: int, aa: int, campaign: bool,
+             aspect: str = "4:3", hud: str = "edges") -> tuple[int, int]:
     stride, margin = ASPECTS[aspect] if campaign else ASPECTS["4:3"]
     samples = [tuple(map(int, m)) for m in SAMPLE.findall(text)]
     drawn = [s for s in samples if s[3] and s[4]]
@@ -63,24 +59,7 @@ def validate(text, scale, aa, campaign, aspect="4:3", hud="edges"):
     if len(sized) < 2 or sized[-1][5] <= sized[0][5]:
         raise ValueError("No advancing frame counter at requested resolution")
     if campaign and margin:
-        before, _, mission = text.partition("[check] opened 6_1\n")
-        startup = [tuple(map(int, m)) for m in SAMPLE.findall(before)]
-        original = (640 * scale, 448 * scale)
-        if not any(s[3:5] == original for s in startup) or any(
-            s[3] and s[3:5] != original for s in startup
-        ):
-            raise ValueError("Expected original framing before the mission")
-        shift = 0 if hud == "center" else margin
-        if f"[check] HUD margin={margin:.3f} shift={shift:.3f}" not in mission:
-            raise ValueError("Wrong HUD placement in the mission")
-        # Ignore any inactive period during loading and the D-Day intro.
-        after_shot = mission.partition("[check] player shot\n")[2]
-        states = "".join(s[-1] for s in SAMPLE.findall(after_shot))
-        if not re.search("10+1", states):
-            raise ValueError("Did not pause and resume on the beach")
-        active = drawn[drawn.index(sized[0]) :]
-        if any(s[3:5] != expected[3:5] for s in active):
-            raise ValueError("Lost widescreen during the mission")
+        check_wide(text, scale, margin, hud, drawn[drawn.index(sized[0]):], expected[3:5])
     if campaign:
         if not any(s[-1] for s in sized):
             raise ValueError(
@@ -97,7 +76,28 @@ def validate(text, scale, aa, campaign, aspect="4:3", hud="edges"):
     return len(sized), sum(s[-1] for s in sized)
 
 
-def validate_filter(log, af):
+def check_wide(text: str, scale: int, margin: float, hud: str,
+               active: list[tuple[int, ...]], size: tuple[int, int]) -> None:
+    before, _, mission = text.partition("[check] opened 6_1\n")
+    startup = [tuple(map(int, m)) for m in SAMPLE.findall(before)]
+    original = (640 * scale, 448 * scale)
+    if not any(s[3:5] == original for s in startup) or any(
+        s[3] and s[3:5] != original for s in startup
+    ):
+        raise ValueError("Expected original framing before the mission")
+    shift = 0 if hud == "center" else margin
+    if f"[check] HUD margin={margin:.3f} shift={shift:.3f}" not in mission:
+        raise ValueError("Wrong HUD placement in the mission")
+    # Ignore any inactive period during loading and the D-Day intro.
+    after_shot = mission.partition("[check] player shot\n")[2]
+    states = "".join(s[-1] for s in SAMPLE.findall(after_shot))
+    if not re.search("10+1", states):
+        raise ValueError("Did not pause and resume on the beach")
+    if any(s[3:5] != size for s in active):
+        raise ValueError("Lost widescreen during the mission")
+
+
+def validate_filter(log: str, af: int) -> None:
     samplers = re.findall(r"\[check\] sampler bin=(\d+) af=(\d+) ready=(\d+)", log)
     if any(
         int(b) not in (1, 2, 3, 4) or int(n) != af or ok != "1" for b, n, ok in samplers
@@ -107,7 +107,7 @@ def validate_filter(log, af):
         raise ValueError("Unexpected filtering on the world")
 
 
-def campaign_inputs():
+def campaign_inputs() -> str:
     route = ",".join(f"{n}:A" for n in range(7, 77, 3))
     route += "".join(
         f",{n}:@FORWARD+2,{n + 4}:@FIRE+0.25" for n in (85, 112, 135, 155, 175)
@@ -115,7 +115,7 @@ def campaign_inputs():
     return route
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--scale", type=int, choices=range(1, 5), default=3)
     p.add_argument(
@@ -141,50 +141,23 @@ def main():
     label = f"{args.scale}x-{aa}aa-" + ("campaign" if args.campaign else "boot")
     if args.aspect != "4:3":
         label += "-" + args.aspect.replace(":", "x") + "-" + args.hud
-    if args.metal:
-        label += "-metal"
-    if args.anisotropy > 1:
-        label += f"-af{args.anisotropy}"
-    if args.cover:
-        label += "-cover"
+    label += "-metal" if args.metal else ""
+    label += f"-af{args.anisotropy}" if args.anisotropy > 1 else ""
+    label += "-cover" if args.cover else ""
     path = ROOT / f"{label}.log"
-    env = {
-        k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
-    }
-    route = campaign_inputs()
-    if args.aspect != "4:3":
-        route += ",165:@PAUSE,169:@PAUSE"
-        env["FRONTLINE_WIDESCREEN"] = args.aspect
-        if args.hud == "center":
-            env["FE_CENTER_HUD"] = "1"
-    with tempfile.TemporaryDirectory(dir=ROOT) as tmp, path.open("w") as log:
-        env.update(
-            FRONTLINE_MODE="classic",
-            FRONTLINE_RENDERER="modern" if args.metal else "gx",
-            FRONTLINE_RESOLUTION=str(480 * args.scale),
-            FRONTLINE_MSAA=str(aa),
-            FRONTLINE_CARD_A=tmp,
-            FE_SMOKE="1",
-            FE_COVER=str(int(args.cover)),
-            FE_ANISOTROPY=str(args.anisotropy),
-        )
-        run = subprocess.run(
-            [
-                RUNNER,
-                DISC,
-                "185" if args.campaign else "8",
-                "-",
-                route if args.campaign else "",
-            ],
-            check=False,
-            env=env,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            timeout=240,
-        )
-    if run.returncode:
-        raise SystemExit(f"{label} failed with {run.returncode}. See {path}")
-    trace = path.read_text(errors="replace")
+    wide = args.aspect != "4:3"
+    route = campaign_inputs() + (",165:@PAUSE,169:@PAUSE" if wide else "")
+    try:
+        trace = run_probe(None, path, 185 if args.campaign else 8, timeout=240,
+                          inputs=route if args.campaign else "",
+                          options=dict(FE_COVER=int(args.cover),
+                                       FRONTLINE_WIDESCREEN=args.aspect if wide else None,
+                                       FE_CENTER_HUD=1 if wide and args.hud == "center" else None,
+                                       FRONTLINE_RENDERER="modern" if args.metal else "gx",
+                                       FRONTLINE_RESOLUTION=480 * args.scale, FRONTLINE_MSAA=aa,
+                                       FE_ANISOTROPY=args.anisotropy))
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"{label} failed with {error.returncode}. See {path}") from error
     try:
         validate_filter(trace, args.anisotropy)
         samples, playing = validate(

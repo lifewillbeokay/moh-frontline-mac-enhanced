@@ -1,13 +1,17 @@
 """Install a pinned caption pack after disc verification, or prepare a release asset."""
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Literal
 
-from caption_bank import DISC, OUT, catalog
+from caption_bank import DISC, OUT, Cue, catalog
 from verify import verify
 
 TAG = "english-captions-v1"
@@ -19,11 +23,11 @@ HELPER = Path(__file__).resolve().parents[1] / "apple/CaptionPack.swift"
 LIMIT = 256 * 1024
 
 
-def local_only():
+def local_only() -> bool:
     return os.environ.get("FE_CAPTIONS") == "local"
 
 
-def transform(mode, identities, data):
+def transform(mode: Literal["open", "seal"], identities: Iterable[str], data: bytes) -> bytes:
     # The same voice encoding can occur in several banks. The order on disk
     # and the order in which we walk the banks mustn't affect the key.
     key = hashlib.sha256(b"GMFE69-r0-en-v1\0")
@@ -33,21 +37,22 @@ def transform(mode, identities, data):
                           stdout=subprocess.PIPE, check=True).stdout
 
 
-def identities(cues):
+def identities(cues: Sequence[Cue]) -> set[str]:
     gaps = [cue.digest for cue in cues if not cue.languages[0]]
     if (len(cues), len(gaps), len(set(gaps))) != (714, 305, 235):
         raise ValueError("Expected the original US revision 0 campaign voice banks")
     return set(gaps)
 
 
-def unpack(data, expected):
+def unpack(data: bytes, expected: set[str]) -> dict[str, object]:
     pack = json.loads(transform("open", expected, data))
-    if pack.get("format") != TAG or set(pack["entries"]) != expected:
+    entries: object = pack.get("entries")
+    if pack.get("format") != TAG or not isinstance(entries, dict) or set(entries) != expected:
         raise ValueError("Caption pack does not match this disc")
-    return pack["entries"]
+    return entries
 
 
-def export(cues, folder):
+def export(cues: Sequence[Cue], folder: Path) -> None:
     # Allowlist only page times and final lines. No drafts, source paths,
     # foreign-language text, audio, model output or editorial notes.
     from captions import pages
@@ -74,7 +79,7 @@ def export(cues, folder):
     print(target, len(entries), "recordings, SHA-256", hashlib.sha256(data).hexdigest())
 
 
-def checked(path):
+def checked(path: Path) -> bytes:
     if path.stat().st_size > LIMIT:
         raise ValueError("Oversized English caption pack")
     data = path.read_bytes()
@@ -83,13 +88,13 @@ def checked(path):
     return data
 
 
-def load(cues):
+def load(cues: Sequence[Cue]) -> dict[str, object]:
     if local_only() or not CACHE.exists():
         return {}
     return unpack(checked(CACHE), identities(cues))
 
 
-def install(path):
+def install(path: Path) -> None:
     if path.exists():
         checked(path)
         return

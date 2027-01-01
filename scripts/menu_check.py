@@ -1,13 +1,9 @@
 """Drive the pointer bridge against the actual US menu scripts, using a private card."""
 
-import os
 import re
-import subprocess
-import tempfile
 
-from game_probe import build, skip_intro
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe, skip_intro
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "menu-check"
@@ -65,7 +61,7 @@ static void TestPointer(UISInfo_t* ui) {
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "IStudio":
         anchor = "void IStudio::iSirenEventProcessFnc() {"
         return replace_once(
@@ -86,7 +82,7 @@ def instrument(name, source):
     return skip_intro(source)
 
 
-def validate(log):
+def validate(log: str) -> None:
     pages = re.findall(r"^\[page\] (\d+)$", log, re.MULTILINE)
     if pages != ["0", "1", "0", "38", "10", "39", "100"]:
         raise ValueError(f"Unexpected menu route {pages}")
@@ -128,37 +124,14 @@ def validate(log):
     )
 
 
-def main():
+def main() -> None:
     verify(DISC)
     OUT.mkdir(exist_ok=True)
     module = build(OUT, ("IStudio", "input", "Moh2"), instrument)
     log = OUT / "pointer.log"
-    env = {
-        k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
-    }
-    with tempfile.TemporaryDirectory(dir=OUT) as card, log.open("w") as stream:
-        env.update(
-            FRONTLINE_GAME_IMAGE=str(module),
-            FRONTLINE_CARD_A=card,
-            FRONTLINE_MODE="classic",
-            FRONTLINE_RENDERER="modern",
-            FRONTLINE_MSAA="1",
-            FRONTLINE_WIDESCREEN="16:10",
-            FRONTLINE_RESOLUTION="480",
-            FE_SMOKE="1",
-            FE_SECOND_STAGE="1",
-            FE_BENCHMARK="1",
-        )
-        subprocess.run(
-            [RUNNER, DISC, "35", "-", ""],
-            env=env,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            check=True,
-            timeout=55,
-        )
-
-    validate(log.read_text(errors="replace"))
+    validate(run_probe(module, log, 35, timeout=55,
+                       options=dict(FRONTLINE_WIDESCREEN="16:10",
+                                    FE_SECOND_STAGE=1, FE_BENCHMARK=1)))
 
 
 if __name__ == "__main__":

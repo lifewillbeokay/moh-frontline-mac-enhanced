@@ -3,9 +3,8 @@ import SwiftUI
 // Stand in for the platform and shell when compiling the real setup panel.
 @MainActor
 final class GameMenu: ObservableObject {
-    @Published var lobby = BotLobby()
     var settingUpDuel = true
-    func duelCommand(_ command: BotLobby.Command) {}
+    func duelCommand(_ command: BotLobby.Command, at row: BotLobby.Row? = nil) {}
 }
 enum Disc { static func current() -> String? { nil } }
 @MainActor func EnhancedDuelSound(_ sound: Int32) { Check.cues.append(sound) }
@@ -163,6 +162,12 @@ struct Check {
         reopened.setCount(3)
         BotPreferences(store).apply()
         precondition(models == [0, 9, 9, 3] && skills == [-1, 1, 2, 3] && count == 3)
+        press(.hover(.portrait(2)))
+        precondition(lobby.row == .portrait(2) && cues.last == 0)
+        press(.rate(port: 2, level: 3))
+        precondition(lobby.row == .difficulty(2) && skills[2] == 3 && cues.last == 1)
+        precondition(BotLobby.Command.keys[36] == .confirm && BotLobby.Command.keys[53] == .back)
+        precondition(BotLobby.Command.keys[123] == .left && BotLobby.Command.keys[0] == nil)
         let roster = BotRoster.current
         precondition(roster.maps.count == 8 && roster.mapNames.count == 8 && roster.weapons.count == 11)
         precondition(roster.weapons.count == BotPreferences.starters.count)

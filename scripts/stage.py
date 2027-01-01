@@ -10,7 +10,7 @@ from pathlib import Path
 from verify import verify
 
 
-def identity(root):
+def identity(root: Path) -> str:
     # A changed file gets a different directory. Never replace another build's disc.
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*")):
@@ -26,7 +26,7 @@ def identity(root):
     return "GMFE69-r0-" + digest.hexdigest()[:20]
 
 
-def stage(disc, library):
+def stage(disc: Path, library: Path) -> str:
     verify(disc)
     key = identity(disc)
     dest = library / key

@@ -13,7 +13,7 @@ EXPECTED = {
 }
 
 
-def verify(disc):
+def verify(disc: Path) -> None:
     with (disc / "sys/boot.bin").open("rb") as stream:
         if stream.read(8) != b"GMFE69\x00\x00":
             raise ValueError("Expected Frontline for GameCube, USA revision 0")

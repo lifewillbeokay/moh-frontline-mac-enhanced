@@ -1,10 +1,8 @@
 """Exercise the game-side fire envelope independently of any disc or audio device."""
 
-import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
+from native import check_cpp
 
 CHECK = r"""
 #include "FireFade.hpp"
@@ -53,13 +51,8 @@ int main() {
 
 
 class FireTests(unittest.TestCase):
-    def test_crossings(self):
-        with tempfile.TemporaryDirectory() as directory:
-            binary = Path(directory) / "fire"
-            include = Path(__file__).resolve().parents[1] / "apple"
-            subprocess.run(["c++", "-std=c++17", "-Wall", "-Werror", "-I", include,
-                            "-x", "c++", "-", "-o", binary], input=CHECK, text=True, check=True)
-            subprocess.run([binary], check=True)
+    def test_crossings(self) -> None:
+        check_cpp(CHECK)
 
 
 if __name__ == "__main__":

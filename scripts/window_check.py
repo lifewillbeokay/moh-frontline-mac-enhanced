@@ -9,17 +9,18 @@ import shutil
 import subprocess
 import tempfile
 import time
+from itertools import pairwise
 from pathlib import Path
 
 from benchmark import NTSC, check_slots, fill_states, measure, percentile
-from game_probe import build
-from smoke import DISC, ROOT, campaign_inputs, walked
+from game_probe import DISC, ROOT, build
+from smoke import campaign_inputs, walked
 from verify import verify
 
 OUT = ROOT / "window"
 
 
-def run(path, seconds=186):
+def run(path: Path, seconds: int = 186) -> None:
     verify(DISC)
     source = ROOT / "mac/apps/macos/Frontline Rewritten.app"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FE_", "FRONTLINE_"))}
@@ -78,20 +79,19 @@ def run(path, seconds=186):
                     process.wait(timeout=10)
 
 
-def presentations(trace, start=45, stop=180):
+def presentations(trace: str, start: int = 45, stop: int = 180) -> dict[str, object]:
     """Join asynchronous Metal replies by submission order. Never count a zero timestamp."""
     low, high = start * 1_000_000, stop * 1_000_000
     steps, screens = [], []
     for line in trace.splitlines():
-        if line.startswith("[step] "):
-            if low <= int(line.split()[1]) < high:
-                steps.append(line)
+        if line.startswith("[step] ") and low <= int(line.split()[1]) < high:
+            steps.append(line)
         if line.startswith("[screen] "):
             serial, begin, target, actual, latch, black, *_ = map(int, line.split()[1:])
             screens.append((serial, begin, target, actual, latch, black))
     screens.sort()
     window = [r for r in screens if low <= r[1] < high]
-    if not window or any(b[0] != a[0] + 1 for a, b in zip(window, window[1:])):
+    if not window or any(b[0] != a[0] + 1 for a, b in pairwise(window)):
         raise ValueError("Incomplete Metal presented-handler trace")
     shown = [r for r in screens if r[3] and low <= r[3] < high]
     if not shown or shown[0][3] - low > 25_000 or high - shown[-1][3] > 25_000:
@@ -99,32 +99,32 @@ def presentations(trace, start=45, stop=180):
     events = [f"[show] {t} {frame} {black}" for _, _, _, t, frame, black in shown]
     stats = measure("\n".join(steps + events), start, stop, 60)
     times = [int(row.split()[1]) for row in steps]
-    intervals = [(b - a) / 1000 for a, b in zip(times, times[1:])]
-    stats.update(
-        presented=len(shown),
-        dropped=sum(row[3] == 0 for row in window),
-        skipped_ids=sum(max(0, b[4] - a[4] - 1) for a, b in zip(shown, shown[1:])),
-        update_p99_ms=percentile(intervals, 99),
-        update_max_ms=max(intervals),
-        target_error_p99_ms=percentile([abs(r[3] - r[2]) / 1000 for r in shown], 99),
-    )
+    intervals = [(b - a) / 1000 for a, b in pairwise(times)]
     # A 60 Hz panel must repeat roughly one frame per 1,001 refreshes.
     # Every game frame still needs to arrive in order. Check the panel's
     # interval too, since a missed refresh can hide behind a good average.
-    gaps = [b[3] - a[3] for a, b in zip(shown, shown[1:])]
-    stats["missed_refreshes"] = sum(max(0, round(gap * 60 / 1e6) - 1) for gap in gaps)
-    stats["presented_hz"] = stats.pop("callbacks_hz")
-    allowed = math.ceil(max(0, stats["presented_hz"] - NTSC) * (stop - start))
-    stats["locked"] = (
-        not any(stats[k] for k in ("dropped", "skipped_ids", "missed_refreshes", "combined_steps"))
+    gaps = [b[3] - a[3] for a, b in pairwise(shown)]
+    missed = sum(max(0, round(gap * 60 / 1e6) - 1) for gap in gaps)
+    dropped = sum(row[3] == 0 for row in window)
+    skipped = sum(max(0, b[4] - a[4] - 1) for a, b in pairwise(shown))
+    allowed = math.ceil(max(0, stats["callbacks_hz"] - NTSC) * (stop - start))
+    locked = (
+        not any((dropped, skipped, missed, stats["combined_steps"]))
         and stats["ticks"] == stats["retraces"]
         and stats["repeats"] <= allowed
         and stats["max_ms"] < 35
     )
-    return stats
+    report = dict(stats)
+    report.update(
+        presented=len(shown), presented_hz=report.pop("callbacks_hz"),
+        dropped=dropped, skipped_ids=skipped, missed_refreshes=missed, locked=locked,
+        update_p99_ms=percentile(intervals, 99), update_max_ms=max(intervals),
+        target_error_p99_ms=percentile([abs(r[3] - r[2]) / 1000 for r in shown], 99),
+    )
+    return report
 
 
-def analyze(trace):
+def analyze(trace: str) -> dict[str, object]:
     check_slots(trace)
     mission = trace.partition("[check] opened 6_1\n")[2]
     if not walked(mission) or "[check] player shot" not in mission.partition("[check] fire\n")[2]:
@@ -136,7 +136,7 @@ def analyze(trace):
     return presentations(trace)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--read", type=Path, help="Analyze a saved window trace")
     args = parser.parse_args()

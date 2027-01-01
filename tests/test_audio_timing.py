@@ -1,11 +1,8 @@
 """Run synthetic audio clocks and output callbacks without a Mac audio device."""
 
-from pathlib import Path
-import subprocess
-import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+from native import check_cpp
 
 CHECK = r"""
 #include "AudioTiming.hpp"
@@ -91,12 +88,5 @@ int main() {
 
 
 class AudioTimingTests(unittest.TestCase):
-    def test_mixer_and_device_clocks(self):
-        with tempfile.TemporaryDirectory() as folder:
-            exe = Path(folder) / "audio"
-            subprocess.run(
-                ["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O2", "-I", ROOT / "apple",
-                 "-x", "c++", "-", "-o", exe],
-                input=CHECK, text=True, check=True,
-            )
-            subprocess.run([exe], check=True)
+    def test_mixer_and_device_clocks(self) -> None:
+        check_cpp(CHECK, "-O2")

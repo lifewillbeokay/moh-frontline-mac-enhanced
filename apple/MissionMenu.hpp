@@ -35,24 +35,57 @@ inline int objectiveStep() {
     if (n <= 6) return 24;
     return 168 / (n < 14 ? n : 14);
 }
-inline bool options() { return page == Settings || page == Controller; }
-inline bool slots() { return page == SaveList || page == LoadList; }
-inline bool confirming() { return page == Restart || page == Load || page == Quit || page == Overwrite || page == Recall; }
-inline int count() {
-    if (page == Main) return 6;
-    if (page == Controller) return 8;
-    if (page == States) return 3;
-    if (options() || slots()) return 7;
-    return confirming() ? 2 : 1;
-}
+
+// Keep the original page IDs for pointer events and save-state traces.
+// Each row list defines its own bounds for drawing and input.
+enum class Layout { List, Options, Slots, Confirm };
+struct Screen {
+    const char* title;
+    Page parent;
+    int cursor;
+    const char* const* labels;
+    int count;
+    Layout layout;
+
+    template<int N>
+    constexpr Screen(const char* title, Page parent, int cursor, const char* const (&labels)[N],
+                     Layout layout = Layout::List)
+        : title(title), parent(parent), cursor(cursor), labels(labels), count(N), layout(layout) {}
+};
+constexpr const char* mainRows[] = {"RESUME", "RESTART MISSION", "LOAD LAST SAVE", "SAVE STATES", "SETTINGS", "QUIT MISSION"};
+constexpr const char* prefs[] = {"Subtitles", "Sound Effects", "Music", "Crosshair", "Controller", "Mac Settings", "Back"};
+constexpr const char* pad[] = {"Look Speed", "Aim Speed", "Scope Speed", "Dead Zone", "Invert Vertical", "Rumble Strength", "Reset to Defaults", "Back"};
+constexpr const char* actions[] = {"SAVE STATE", "LOAD STATE", "BACK"};
+constexpr const char* names[] = {"Quick", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Back"};
+constexpr const char* yesNo[] = {"NO", "YES"};
+constexpr const char* dismiss[] = {"BACK"};
+constexpr Screen screens[] = {
+    {"", Main, 0, mainRows},
+    {"SETTINGS", Main, 4, prefs, Layout::Options},
+    {"CONTROLLER", Settings, 4, pad, Layout::Options},
+    {"Restart this mission?", Main, 1, yesNo, Layout::Confirm},
+    {"Load last save?", Main, 2, yesNo, Layout::Confirm},
+    {"Quit this mission?", Main, 5, yesNo, Layout::Confirm},
+    {"No usable save on Card A", Main, 2, dismiss},
+    {"SAVE STATES", Main, 3, actions},
+    {"SAVE STATE", States, 0, names, Layout::Slots},
+    {"LOAD STATE", States, 1, names, Layout::Slots},
+    {"Overwrite this state?", SaveList, 0, yesNo, Layout::Confirm},
+    {"Load this state?", LoadList, 0, yesNo, Layout::Confirm},
+};
+static_assert(sizeof(screens) / sizeof(Screen) == Recall + 1);
+inline const Screen& screen() { return screens[page]; }
+inline bool options() { return screen().layout == Layout::Options; }
+inline bool slots() { return screen().layout == Layout::Slots; }
+inline bool columns() { return options() || slots(); }
 inline int spacing() {
     if (page == Main) return theObjectiveList.m_count > 5 ? 22 : 26;
     if (page == Controller) return 31;
-    return options() || slots() ? 35 : 34;
+    return columns() ? 35 : 34;
 }
 inline int top() {
     if (page == Main) return 363 - 5 * spacing();
-    return options() || slots() ? 140 : 252;
+    return columns() ? 140 : 252;
 }
 inline int token() { return 500 + page; }
 inline void enter(Page next, int cursor = 0) {
@@ -72,20 +105,9 @@ inline void game(int command) {
     GameMessage(command, 0, 0, 0, nullptr, &result);
 }
 inline void back() {
-    switch (page) {
-    case Main: game(2); break;
-    case Controller: enter(Settings, 4); break;
-    case Settings: enter(Main, 4); break;
-    case States: enter(Main, 3); break;
-    case SaveList: enter(States); break;
-    case LoadList: enter(States, 1); break;
-    case Overwrite: enter(SaveList, selection); break;
-    case Recall: enter(LoadList, selection); break;
-    case Restart: enter(Main, 1); break;
-    case Load:
-    case Unavailable: enter(Main, 2); break;
-    case Quit: enter(Main, 5); break;
-    }
+    if (page == Main) return game(2);
+    const auto& from = screen();
+    enter(from.parent, page == Overwrite || page == Recall ? selection : from.cursor);
 }
 
 inline bool adjustable(int i) {
@@ -130,7 +152,7 @@ inline void choose() {
         if (row == 2) back();
         else enter(row ? LoadList : SaveList);
     } else if (slots()) {
-        if (row == 6) {
+        if (row == screen().count - 1) {
             back();
             return;
         }
@@ -139,7 +161,7 @@ inline void choose() {
         else if (page == LoadList) show("Empty slot");
         else SelectState(selection, false);
     } else if (options()) {
-        if (row == count() - 1) back();
+        if (row == screen().count - 1) back();
         else if (page == Settings && row == 4) enter(Controller);
         else if (page == Settings && row == 5) EnhancedOpenSettings();
         else if (page == Controller && row == 6) {
@@ -172,8 +194,8 @@ inline void update() {
         return;
     }
     if (action == pointer::Choose || action == pointer::Move) {
-        const int left = (options() || slots()) ? 94 : 175;
-        if (!p.inside(left, top() - 4, 640 - left, top() - 4 + spacing() * count())) return;
+        const int left = columns() ? 94 : 175;
+        if (!p.inside(left, top() - 4, 640 - left, top() - 4 + spacing() * screen().count)) return;
         row = int(p.y - top() + 4) / spacing();
         if (action == pointer::Choose) {
             if (adjustable(row) && p.x >= 382 && p.x < 430) adjust(-1);
@@ -194,40 +216,9 @@ inline void update() {
         if (vertical || horizontal) stickReady = false;
     }
     if (vertical || (horizontal && !options())) {
-        row = (row + (vertical ? vertical : horizontal) + count()) % count();
+        row = (row + (vertical ? vertical : horizontal) + screen().count) % screen().count;
     } else if (horizontal) adjust(horizontal);
     else if (down(7)) choose();
-}
-
-inline const char* label(int i) {
-    static const char* main[] = {"RESUME", "RESTART MISSION", "LOAD LAST SAVE", "SAVE STATES", "SETTINGS", "QUIT MISSION"};
-    static const char* prefs[] = {"Subtitles", "Sound Effects", "Music", "Crosshair", "Controller", "Mac Settings", "Back"};
-    static const char* pad[] = {"Look Speed", "Aim Speed", "Scope Speed", "Dead Zone", "Invert Vertical", "Rumble Strength", "Reset to Defaults", "Back"};
-    static const char* actions[] = {"SAVE STATE", "LOAD STATE", "BACK"};
-    static const char* names[] = {"Quick", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Back"};
-    if (page == States) return actions[i];
-    if (slots()) return names[i];
-    if (page == Main) return main[i];
-    if (page == Settings) return prefs[i];
-    if (page == Controller) return pad[i];
-    if (page == Unavailable) return "BACK";
-    return i == 0 ? "NO" : "YES";
-}
-inline const char* heading() {
-    switch (page) {
-    case States: return "SAVE STATES";
-    case SaveList: return "SAVE STATE";
-    case LoadList: return "LOAD STATE";
-    case Overwrite: return "Overwrite this state?";
-    case Recall: return "Load this state?";
-    case Settings: return "SETTINGS";
-    case Controller: return "CONTROLLER";
-    case Restart: return "Restart this mission?";
-    case Quit: return "Quit this mission?";
-    case Load: return "Load last save?";
-    case Unavailable: return "No usable save on Card A";
-    default: return "";
-    }
 }
 
 inline void value(int i, char* buffer) {
@@ -261,9 +252,9 @@ inline void draw(CFont* fallback) {
     font->SetScale(1, 1);
     if (page != Main) {
         font->SetColor(white);
-        centered(320, options() || slots() ? 100 : 169, heading());
+        centered(320, columns() ? 100 : 169, screen().title);
         if (page == States) centered(320, 207, "Cleared when you leave the stage");
-        if (confirming() && fallback) {
+        if (screen().layout == Layout::Confirm && fallback) {
             fallback->SetColor(CColor(127, 127, 127, 128));
             const char* warning = page == Overwrite ? "The previous state will be lost." :
                                   "Unsaved progress will be lost.";
@@ -272,12 +263,12 @@ inline void draw(CFont* fallback) {
             fallback->DrawText(320 - w / 2, 210, warning);
         }
     }
-    for (int i = 0; i < count(); ++i) {
+    for (int i = 0; i < screen().count; ++i) {
         const int y = top() + i * spacing();
         font->SetColor(i == row ? gold : grey);
-        if (options() || slots()) {
+        if (columns()) {
             if (i == row) font->DrawText(95, y, ">");
-            font->DrawText(118, y, label(i));
+            font->DrawText(118, y, screen().labels[i]);
             char text[20] = {};
             value(i, text);
             if (text[0]) {
@@ -289,9 +280,9 @@ inline void draw(CFont* fallback) {
             }
         } else if (i == row) {
             char selected[48];
-            sprintf(selected, ">  %s  <", label(i));
+            sprintf(selected, ">  %s  <", screen().labels[i]);
             centered(320, y, selected);
-        } else centered(320, y, label(i));
+        } else centered(320, y, screen().labels[i]);
     }
     if (noticeFrames > 0) {
         --noticeFrames;

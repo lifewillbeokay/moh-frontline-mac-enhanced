@@ -4,9 +4,12 @@ See Frontline Rewritten 3240378, tools/speech.py for the patch layout and
 platform/src/sound/decode.cpp for the sample formats. Resolve DSP offsets as
 sbadd.c + SNDPLATFORM_asyncresolvetimbre do, and size XA separately.
 """
+from __future__ import annotations
+
 import hashlib
 import struct
 from array import array
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,17 +18,17 @@ DISC = ROOT / "local/disc"
 OUT = ROOT / "captions"
 
 
-def require(condition):
+def require(condition: bool) -> None:
     if not condition:
         raise ValueError("Unexpected GMFE69 voice bank layout")
 
 
-def u32(blob, pos):
-    return struct.unpack_from(">i", blob, pos)[0]
+def u32(blob: bytes, pos: int) -> int:
+    return int(struct.unpack_from(">i", blob, pos)[0])
 
 
-def patch(blob, pos):
-    tags = {}
+def patch(blob: bytes, pos: int) -> dict[int, int | bytes]:
+    tags: dict[int, int | bytes] = {}
     while True:
         tag = blob[pos]
         pos += 1
@@ -50,7 +53,7 @@ class Cue:
     bank: str
     index: int
     optional: bool
-    languages: tuple
+    languages: tuple[str, ...]
     rate: int
     samples: int
     codec: int
@@ -58,22 +61,22 @@ class Cue:
     audio: bytes
 
     @property
-    def key(self):
+    def key(self) -> str:
         return f"{self.stage}:{self.bank}:{self.index}"
 
     @property
-    def digest(self):
+    def digest(self) -> str:
         h = hashlib.sha256(struct.pack(">III", self.codec, self.rate, self.samples))
         h.update(self.coefficients)
         h.update(self.audio)
         return h.hexdigest()
 
     @property
-    def seconds(self):
+    def seconds(self) -> float:
         return self.samples / self.rate
 
 
-def read_bank(path):
+def read_bank(path: Path) -> Iterator[Cue]:
     blob = path.read_bytes()
     if b"SMUL" not in blob:
         return
@@ -88,9 +91,10 @@ def read_bank(path):
         if not offset:
             continue
         tags = patch(blob, slot + offset + 4)
-        dsp = tags.get(0x8c, 0x200) & 0x200
+        numbers = {k: v for k, v in tags.items() if isinstance(v, int)}
+        dsp = numbers.get(0x8c, 0x200) & 0x200
         if dsp and first is None:
-            first = tags[0x88]
+            first = numbers[0x88]
         data = tags.get(0x14, b"")
         if not isinstance(data, bytes) or b"SMUL" not in data:
             continue
@@ -101,11 +105,14 @@ def read_bank(path):
         for start in starts:
             end = meta.index(b"\0", 40 + start, size)
             strings.append(meta[40 + start:end].decode("latin1").strip())
-        rate, samples, codec = tags[0x84], tags[0x85], tags[0xa0]
-        require(0 < samples and 0 < rate and tags.get(0x82, 1) == 1)
-        start = bank + tags[0x88]
-        if dsp:
-            require(codec == 18 and len(tags[0x8f]) == 33)
+        rate, samples, codec = numbers[0x84], numbers[0x85], numbers[0xa0]
+        require(samples > 0 and rate > 0 and tags.get(0x82, 1) == 1)
+        start = bank + numbers[0x88]
+        coeff = tags.get(0x8f, b"")
+        if not isinstance(coeff, bytes):
+            raise ValueError("Invalid voice coefficients")
+        if dsp and first is not None:
+            require(codec == 18 and len(coeff) == 33)
             start += u32(blob, bank + 8) - first
             length = (samples + 13) // 14 * 8
         else:
@@ -114,17 +121,17 @@ def read_bank(path):
         require(bank <= start and start + length <= len(blob))
         found += 1
         yield Cue(path.parent.name, path.stem, i, bool(optional), tuple(strings),
-                  rate, samples, codec, tags.get(0x8f, b""), blob[start:start + length])
+                  rate, samples, codec, coeff, blob[start:start + length])
     require(found == blob.count(b"SMUL"))
 
 
-def catalog():
+def catalog() -> list[Cue]:
     paths = sorted((DISC / "files/DATA").glob("[1-6]/*/*.abk"))
     paths.sort(key=lambda p: {"6_2": 0, "6_1": 1}.get(p.parent.name, 2))
     return [cue for path in paths for cue in read_bank(path)]
 
 
-def pcm(cue):
+def pcm(cue: Cue) -> array[int]:
     """Mono signed 16-bit samples, including the partial final block."""
     dsp = cue.codec == 18
     require(dsp or cue.codec == 10)
@@ -132,7 +139,8 @@ def pcm(cue):
         coeff = struct.unpack_from(">16h", cue.coefficients)
     else:
         coeff = (0, 0, 240, 0, 460, -208, 392, -220)
-    h1 = h2 = 0
+    h1: float = 0
+    h2: float = 0
     out = array("h")
     width = 8 if dsp else 15
     for i in range(0, len(cue.audio), width):

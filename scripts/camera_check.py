@@ -1,14 +1,14 @@
 """Turn during simultaneous game-bank sounds and check both headphone paths."""
 
+from __future__ import annotations
+
 import tempfile
 from pathlib import Path
 
 import state_check
-from game_probe import build
-from overlay import replace_once
-from smoke import DISC, ROOT
+from game_probe import DISC, ROOT, build
+from sources import replace_once
 from verify import verify
-
 
 SCENE = r"""
 #include "ea/snd/CameraAudio.hpp"
@@ -95,7 +95,7 @@ SOFTWARE = r"""
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "ea/snd/snddrv.c":
         header = (Path(__file__).resolve().parents[1] / "apple/BankPosition.hpp").read_text()
         source = replace_once(source, '#include "ea/snd/BankPosition.hpp"', header)
@@ -110,13 +110,16 @@ def instrument(name, source):
     return replace_once(source, "    TestPlayer();", "    TestPlayer();\n    TestSources();")
 
 
-def check(rows):
-    def route(tag, start, end, handle=None):
+Direction = tuple[int, int, float, float]
+
+
+def check(rows: list[str]) -> None:
+    def route(tag: str, start: int, end: int, handle: int | None = None) -> list[Direction]:
         samples = [tuple(map(int, r.split()[1:])) for r in rows if r.startswith(tag)]
         return [(t, h, ((a + 32768) % 65536 - 32768) * 360 / 65536, e / 100)
                 for t, h, a, e in samples if start <= t <= end and (handle is None or h == handle)]
 
-    def sweep(samples, start, end, label):
+    def sweep(samples: list[Direction], start: int, end: int, label: str) -> None:
         if (len({r[1] for r in samples}) != 1 or len({r[2] for r in samples}) < 25 or
                 abs(samples[0][2] - start) > 1 or abs(samples[-1][2] - end) > 1 or
                 any(abs(r[3]) > 0.1 for r in samples)):

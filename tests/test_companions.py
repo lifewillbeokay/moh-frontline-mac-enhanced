@@ -1,10 +1,10 @@
 """Exercise the production companion policy without a game image."""
 
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
+
+from native import check_cpp
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -99,15 +99,15 @@ int main() {
 
 
 class CompanionTests(unittest.TestCase):
-    def test_replay_requires_parity_and_real_contact(self):
-        def trace(recover):
+    def test_replay_requires_parity_and_real_contact(self) -> None:
+        def trace(recover: bool) -> str:
             lines = ["[state] spawn 100 1", "[step] 0 0 1"]
             for tick in range(1, 3740):
                 moved = recover and tick > 3609
                 x = -1 if moved else 1.4
                 lines.append(f"[state] tick {tick} {x} 0 0 100 6 15 80 3 5 0")
                 if tick >= 3500:
-                    touch = int(3535 <= tick and not moved)
+                    touch = int(tick >= 3535 and not moved)
                     lines.append(f"[door] {tick} 1 {x} 0 0 {int(moved)} {touch}")
                     active = int(recover and 3609 <= tick < 3650)
                     lines.append(f"[yield] {tick} {active} 90")
@@ -124,12 +124,5 @@ class CompanionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(control, fixed.replace(source, change))
 
-    def test_recovery(self):
-        with tempfile.TemporaryDirectory() as directory:
-            binary = Path(directory) / "check"
-            subprocess.run(
-                ["c++", "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
-                 "-I", ROOT / "apple", "-x", "c++", "-", "-o", binary],
-                input=CHECK, text=True, check=True,
-            )
-            subprocess.run([binary], check=True)
+    def test_recovery(self) -> None:
+        check_cpp(CHECK, "-O2")

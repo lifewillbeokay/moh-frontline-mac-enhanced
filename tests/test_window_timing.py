@@ -1,10 +1,10 @@
 """Presentation must be measured at the drawable, independently of game time."""
 
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
+
+from native import check_cpp
 
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "scripts"))
@@ -12,7 +12,7 @@ from benchmark import NTSC
 from window_check import presentations
 
 
-def synthetic(*, drop=None, omit=None, skip=None):
+def synthetic(*, drop: int | None = None, omit: int | None = None, skip: int | None = None) -> str:
     origin = 1_000_000
     rows = [f"[step] {origin + round(i * 1e6 / NTSC)} {i} 1" for i in range(1200)]
     # Replies need not arrive in submission order. The game timestamps,
@@ -30,21 +30,21 @@ def synthetic(*, drop=None, omit=None, skip=None):
 
 
 class WindowTimingTests(unittest.TestCase):
-    def test_actual_presentation_follows_original_cadence(self):
+    def test_actual_presentation_follows_original_cadence(self) -> None:
         result = presentations(synthetic(), 1, 21)
         self.assertTrue(result["locked"])
         self.assertEqual(result["repeats"], 2)
         self.assertEqual(result["target_error_p99_ms"], 0.2)
         self.assertEqual(result["presented"], 1200)
 
-    def test_dropped_drawable_despite_regular_callbacks(self):
+    def test_dropped_drawable_despite_regular_callbacks(self) -> None:
         result = presentations(synthetic(drop=300), 1, 21)
         self.assertFalse(result["locked"])
         self.assertEqual(result["dropped"], 1)
         self.assertEqual(result["missed_refreshes"], 1)
         self.assertEqual(result["presented"], 1199)
 
-    def test_hidden_window_never_passes_on_submissions_alone(self):
+    def test_hidden_window_never_passes_on_submissions_alone(self) -> None:
         trace = synthetic()
         occluded = []
         for row in trace.splitlines():
@@ -55,7 +55,7 @@ class WindowTimingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "visible"):
             presentations("\n".join(occluded), 1, 21)
 
-    def test_missing_reply_and_skipped_game_frame(self):
+    def test_missing_reply_and_skipped_game_frame(self) -> None:
         with self.assertRaisesRegex(ValueError, "Incomplete Metal"):
             presentations(synthetic(omit=300), 1, 21)
         result = presentations(synthetic(skip=500), 1, 21)
@@ -64,7 +64,7 @@ class WindowTimingTests(unittest.TestCase):
         self.assertEqual(result["missed_refreshes"], 0)
 
     @unittest.skipUnless(sys.platform == "darwin", "Mach clock and kqueue timers")
-    def test_absolute_deadlines(self):
+    def test_absolute_deadlines(self) -> None:
         source = r"""
 #include "apple/Deadline.hpp"
 #include <cassert>
@@ -82,10 +82,4 @@ int main() {
     }
 }
 """
-        with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / "deadline"
-            subprocess.run(
-                ["c++", "-std=c++17", "-x", "c++", "-", "-o", exe],
-                input=source, text=True, check=True, cwd=PROJECT,
-            )
-            subprocess.run([exe], check=True, timeout=5)
+        check_cpp(source, timeout=5)

@@ -4,14 +4,12 @@ The extra queries use private shapes and a virtual muzzle in Seaside Stowaway.
 Neither app contains this test code. Run after scripts/build.sh.
 """
 
-import os
-import subprocess
 import tempfile
 from pathlib import Path
 
-from game_probe import build
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER, validate_filter
+from game_probe import DISC, ROOT, build, run_probe
+from smoke import validate_filter
+from sources import replace_once
 from verify import verify
 
 FIXTURE = r"""
@@ -117,7 +115,7 @@ OBSERVE = r"""
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "weapon":
         start = "void CWeapon::FireBullet() {"
         source = replace_once(source, start, FIXTURE + start)
@@ -137,7 +135,7 @@ def instrument(name, source):
     return replace_once(source, start, start + "\n    dt = 1.0f;")
 
 
-def validate(log, enabled, af):
+def validate(log: str, enabled: bool, af: int) -> tuple[int, int]:
     tag = int(enabled)
     door = "0.4400" if enabled else "1.0000"
     expected = [
@@ -160,41 +158,17 @@ def validate(log, enabled, af):
     return log.count("[probe] checked=1"), log.count("[probe] checked=1 moved=1")
 
 
-def main():
+def main() -> None:
     verify(DISC)
     inputs = ",".join(f"{n}:A" for n in range(7, 34, 3))
     inputs += ",46:@FORWARD+3,53:@FORWARD+3,61:@FORWARD+3,64.5:@LOOKLEFT+1.57,66.4:@FORWARD+4,73:@FIRE+0.4"
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         module = build(Path(tmp), ("weapon", "Moh2"), instrument)
         for enabled, af in ((False, 1), (True, 16)):
-            env = {
-                k: v
-                for k, v in os.environ.items()
-                if not k.startswith(("FE_", "FRONTLINE_"))
-            }
-            with tempfile.TemporaryDirectory(dir=tmp) as card:
-                env.update(
-                    FRONTLINE_GAME_IMAGE=str(module),
-                    FRONTLINE_CARD_A=card,
-                    FRONTLINE_MODE="classic",
-                    FRONTLINE_RENDERER="modern",
-                    FRONTLINE_RESOLUTION="480",
-                    FRONTLINE_MSAA="1",
-                    FRONTLINE_WIDESCREEN="16:10",
-                    FE_SMOKE="1",
-                    FE_BENCHMARK="1",
-                    FE_SECOND_STAGE="1",
-                    FE_COVER=str(int(enabled)),
-                    FE_ANISOTROPY=str(af),
-                )
-                log = subprocess.check_output(
-                    [RUNNER, DISC, "85", "-", inputs],
-                    env=env,
-                    stderr=subprocess.STDOUT,
-                    timeout=165,
-                    text=True,
-                    errors="replace",
-                )
+            log = run_probe(module, Path(tmp) / "cover.log", 85, timeout=165, inputs=inputs,
+                            options=dict(
+                                FRONTLINE_WIDESCREEN="16:10", FE_BENCHMARK=1, FE_SECOND_STAGE=1,
+                                FE_COVER=int(enabled), FE_ANISOTROPY=af))
             checked, moved = validate(log, enabled, af)
             print(
                 f"Passed cover={enabled} filter={af} checked={checked} retracted={moved}",

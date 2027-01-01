@@ -1,11 +1,8 @@
 """Exercise the same fixed-point operations as the Mac mixer with synthetic PCM."""
 
-import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from native import check_cpp
 
 CHECK = r"""
 #include "Mixer.hpp"
@@ -43,11 +40,5 @@ int main() {
 
 
 class MixerTests(unittest.TestCase):
-    def test_fixed_point(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / "mixer"
-            subprocess.run(
-                ["c++", "-std=c++17", "-O2", "-I", ROOT / "apple", "-x", "c++",
-                 "-", "-o", exe], input=CHECK, text=True, check=True,
-            )
-            subprocess.run([exe], check=True)
+    def test_fixed_point(self) -> None:
+        check_cpp(CHECK, "-O2")

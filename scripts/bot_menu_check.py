@@ -1,13 +1,10 @@
 """Exercise the US Multiplayer desk entry, setup bridge and native lobby."""
 
-import os
 import re
-import subprocess
-import tempfile
+from pathlib import Path
 
-from game_probe import build, skip_intro
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe, skip_intro
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "bot-check" / "menu"
@@ -66,7 +63,7 @@ static void TestDesk(UISInfo_t* ui) {
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "Moh2":
         return skip_intro(source)
     if name == "ShellMenu":
@@ -79,21 +76,13 @@ def instrument(name, source):
     return replace_once(source, anchor, ROUTE + "\n" + anchor + "\n    TestDesk(m_ui);")
 
 
-def run(module, enhanced):
+def run(module: Path, enhanced: bool) -> None:
     title = "enhanced" if enhanced else "classic"
     log = OUT / (title + ".log")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))}
-    if enhanced:
-        env["FE_MISSION"] = "1"
-    with tempfile.TemporaryDirectory(dir=OUT) as card, log.open("w") as stream:
-        env.update(FRONTLINE_GAME_IMAGE=str(module), FRONTLINE_CARD_A=card,
-                   FRONTLINE_MODE="classic", FRONTLINE_RENDERER="modern" if enhanced else "gx",
-                   FRONTLINE_RESOLUTION="480", FE_SMOKE="1")
-        subprocess.run([RUNNER, DISC, "9" if enhanced else "7", "-", ""], env=env,
-                       stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=50)
-        if os.listdir(card):
-            raise ValueError("Unexpected card write")
-    trace = log.read_text(errors="replace")
+    trace = run_probe(module, log, 9 if enhanced else 7, timeout=50,
+                      options=dict(
+                          FRONTLINE_RENDERER="modern" if enhanced else "gx",
+                          FE_MISSION=1 if enhanced else None))
     setups = [int(t) for t in re.findall(r"^\[setup\] (\d+)", trace, re.M)]
     rows = {int(t): tuple(map(int, state.split()))
             for t, state in re.findall(r"^\[desk\] (\d+) (.*)$", trace, re.M)}

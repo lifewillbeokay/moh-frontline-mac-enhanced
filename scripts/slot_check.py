@@ -1,14 +1,10 @@
 """Drive the Enhanced pause menu, save six positions and revisit them in one level."""
 import argparse
-import os
 import re
-import subprocess
-import tempfile
 
 import mission_check as mission
-from game_probe import build
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "slot-check"
@@ -77,7 +73,7 @@ POINT = r"""
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     source = mission.instrument(name, source)
     if name == "input":
         return replace_once(source, mission.INPUT, CONTROLS)
@@ -94,7 +90,7 @@ def instrument(name, source):
         for (int i=0; i<6; ++i) fprintf(stderr,"[clear] %d %d\n",i,FEStateStamp(i));""")
 
 
-def validate(text):
+def validate(text: str) -> None:
     expected = [(540, 315), (590, 470), (640, 335), (690, 345), (740, 355),
                 (770, 140), (910, 140)]
     visits = re.findall(r"\[slot\] visit=(\d+) now=(\d+) pause=(\d) subtitles=(\d) stamp=(.*)", text)
@@ -116,7 +112,7 @@ def validate(text):
             raise ValueError(f"Slot {i} survived exit")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wide", action="store_true")
     parser.add_argument("--dump", action="store_true", help="Local frames for menu inspection")
@@ -124,25 +120,14 @@ def main():
     verify(DISC)
     OUT.mkdir(exist_ok=True)
     module = build(OUT, ("Moh2", "input", "Pause"), instrument)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))}
     name = "wide" if args.wide else "standard"
-    path = OUT / (name + ".log")
-    frames = OUT / name
-    if args.dump:
+    frames = OUT / name if args.dump else None
+    if frames:
         frames.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=OUT) as folder, path.open("w") as log:
-        env.update(
-            FRONTLINE_MODE="classic", FRONTLINE_RESOLUTION="480",
-            FRONTLINE_CARD_A=folder, FRONTLINE_GAME_IMAGE=str(module),
-            FRONTLINE_RENDERER="modern", FRONTLINE_MSAA="1",
-            FRONTLINE_WIDESCREEN="16:10" if args.wide else "4:3",
-            FE_SMOKE="1", FE_MISSION="1", FE_STATE_CHECK="1", FE_BODIES="1",
-        )
-        subprocess.run([RUNNER, DISC, "25", frames if args.dump else "-", ""],
-                       env=env, stdout=log, stderr=subprocess.STDOUT, timeout=60, check=True)
-        if os.listdir(folder):
-            raise ValueError("Card A changed")
-    validate(path.read_text(errors="replace"))
+    validate(run_probe(module, OUT / (name + ".log"), 25, timeout=60, frames=frames,
+                       options=dict(
+                           FRONTLINE_WIDESCREEN="16:10" if args.wide else "4:3", FE_MISSION=1,
+                           FE_STATE_CHECK=1, FE_BODIES=1)))
     print(name, "six slots, overwrite, settings, retry, exit and card checks passed")
 
 

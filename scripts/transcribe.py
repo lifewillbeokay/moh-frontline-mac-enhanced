@@ -1,19 +1,21 @@
 """Generate a local, resumable subtitle review set from the prepared US disc."""
+
 import argparse
 import json
 import re
 import wave
 from collections import defaultdict
 
-from caption_bank import DISC, OUT, catalog, pcm
+from caption_bank import DISC, OUT, Cue, catalog, pcm
+from captions import Reading
 from verify import verify
 
 MODEL = "mlx-community/whisper-large-v3-turbo"
-NAMES = ("Patterson Jimmy Jones John Castro Conway Jimbo Langteau Gerald "
-         "Nijmegen Tarver Kelso Iverson Vierville").split()
+NAMES = ["Patterson", "Jimmy", "Jones", "John", "Castro", "Conway", "Jimbo", "Langteau",
+         "Gerald", "Nijmegen", "Tarver", "Kelso", "Iverson", "Vierville"]
 
 
-def hints(cue):
+def hints(cue: Cue) -> list[str]:
     context = " ".join(cue.languages[1:3])
     words = [word for word in NAMES if re.search(rf"\b{word}\b", context, re.I)]
     if cue.stage == "6_1" and re.search("explosiv|morteros|alambrada", context, re.I):
@@ -21,7 +23,7 @@ def hints(cue):
     return words
 
 
-def transcribe(cue, model):
+def transcribe(cue: Cue, model: str) -> list[Reading]:
     import mlx_whisper
     import numpy as np
     from scipy.signal import resample_poly
@@ -33,12 +35,17 @@ def transcribe(cue, model):
     # Allow isolated initial consonants and final syllables some silence.
     audio = np.pad(audio, (3200, 8000))
     prompts = [None, "Military dialogue. " + ", ".join(hints(cue))]
-    passes = []
+    passes: list[Reading] = []
     # Short, single-page lines need no alignment. Reuse the acoustic
     # features for the second reading, keeping its text context independent.
     if cue.seconds <= 4:
         import mlx.core as mx
-        from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
+        from mlx_whisper.audio import (
+            N_FRAMES,
+            N_SAMPLES,
+            log_mel_spectrogram,
+            pad_or_trim,
+        )
         from mlx_whisper.transcribe import ModelHolder
 
         net = ModelHolder.get_model(model, mx.float16)
@@ -56,14 +63,14 @@ def transcribe(cue, model):
             word_timestamps=prompt is None, verbose=None,
         )
         words = [
-            [round(max(0, w["start"] - .2), 2), w["word"].strip()]
+            (round(max(0, w["start"] - .2), 2), w["word"].strip())
             for seg in result["segments"] for w in seg.get("words", [])
         ]
         passes.append(dict(text=result["text"].strip(), words=words))
     return passes
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default=MODEL, help="MLX Whisper model directory or HF ID")
     parser.add_argument("--stage", action="append", help="limit to a disc stage, e.g. 6_2")

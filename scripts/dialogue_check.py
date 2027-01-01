@@ -1,13 +1,12 @@
 """Exercise a real mono software voice using the private dockyard probe."""
-from collections import defaultdict
 import re
 import tempfile
+from collections import defaultdict
 from pathlib import Path
 
-from game_probe import build
-from overlay import replace_once
-from smoke import ROOT, DISC
 import state_check
+from game_probe import DISC, ROOT, build
+from sources import replace_once
 from verify import verify
 
 DRIVER = "ea/snd/snddrv.c"
@@ -64,7 +63,7 @@ TRACE = r"""
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == DRIVER:
         anchor = "            EnhancedSoftwareMix(&softwareBlock, bufs);"
         return "#include <stdio.h>\n" + replace_once(source, anchor, anchor + TRACE)
@@ -76,7 +75,7 @@ def instrument(name, source):
     return source
 
 
-def check(module, spatial):
+def check(module: Path, spatial: bool) -> list[str]:
     trace = state_check.run(module, "1_4", 0, spatial=spatial, duration=17)
     suffix = "-spatial" if spatial else ""
     text = (state_check.OUT / f"1_4-0-1{suffix}.log").read_text(errors="replace")

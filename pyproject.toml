@@ -1,0 +1,18 @@
+[tool.ruff]
+target-version = "py310"
+cache-dir = ".build/ruff"
+include = ["scripts/*.py", "tests/*.py"]
+
+[tool.ruff.lint]
+select = ["E9", "F", "B", "ANN", "C901", "PLR0912", "SIM", "I"]
+
+[tool.mypy]
+files = ["scripts", "tests"]
+mypy_path = "scripts"
+cache_dir = ".build/mypy"
+strict = true
+
+# Only the optional, local subtitle transcription tool needs these libraries.
+[[tool.mypy.overrides]]
+module = ["mlx.*", "mlx_whisper.*", "numpy.*", "scipy.*"]
+ignore_missing_imports = true
