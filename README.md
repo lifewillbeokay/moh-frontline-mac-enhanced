@@ -256,7 +256,7 @@ The [occlusion check](docs/Validation.md#audio-occlusion) uses the game's
 collision geometry. A visible surface without collision can let sound
 through, and a solid object can block it even if it looks thin.
 
-### Fire sounds in Enhanced
+### Fire and ambient sounds in Enhanced
 
 Walk away from a burning truck in *Eye of the Storm* or *A Chance
 Meeting*, or from the fire in stage 3-1. Once the loop starts, the
@@ -264,6 +264,13 @@ crackle fades as you leave and can carry up to three game units past
 the original boundary. Step back during the fade and the same loop
 picks up again. This works with stereo and spatial headphones.
 [Fire tests](docs/Validation.md#fire-loops)
+
+Listen as you leave the opening air duct in *Clipping Their Wings* or
+ride the cart in *Enemy Mine*. Local sounds fade as you approach the
+edge of their area. Nine loops across those stages, *On Track* and
+*Under the Radar* use the new fade. The game still starts and stops
+each loop on the original script cues.
+[Ambient sound tests](docs/Validation.md#ambient-loops)
 
 ### Save states in Enhanced
 

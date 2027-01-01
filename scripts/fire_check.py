@@ -85,7 +85,7 @@ void CrossFire(TriggerObject_struct* trigger, BSObject* player, bool inside) {
 """
     if name == "bsbifunc":
         # Control module alone. Keep Enhanced and headphone routing identical.
-        return replace_once(source, "const bool fire = bank == 446", "const bool fire = false && bank == 446")
+        return replace_once(source, "if (sound == 57 && !self", "if (bank != 446 && sound == 57 && !self")
     if name in ("sound", "soundschedule"):
         preamble = '#include <stdio.h>\n#include "game/vector.h"\nstruct BSObject;\n'
         source = preamble + "extern BSObject* testFire;\nextern int testTick;\nCVector3 FireSource();\n" + source
@@ -95,7 +95,7 @@ void CrossFire(TriggerObject_struct* trigger, BSObject* player, bool inside) {
         anchor = "            rec->m_data[rec->m_azimuthIndex] = GetAzimuth(rec->m_position, Listener(rec->m_position));"
         source = replace_once(source, anchor,
                               "            if (testFire && rec->m_object == testFire) rec->m_position = FireSource();\n" + anchor)
-        anchor = "            rec->m_data[rec->m_volumeIndex] = (int)(256.f * fire.mixerDistance(distance, rec->m_volumeScale));"
+        anchor = "                rec->m_data[rec->m_volumeIndex] = (int)(256.f * loop.mixerDistance(distance, rec->m_volumeScale));"
         return source if realtime else replace_once(source, anchor, anchor + TRACE)
     if name == "ea/snd/saemsbnk.c":
         anchor = "        voice = &sndgs.voices[v];"
