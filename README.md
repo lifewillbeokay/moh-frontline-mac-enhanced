@@ -52,6 +52,9 @@ This project is not endorsed by or affiliated with EA or its licensors.
   An enemy running into a wall while trying to start a patrol can turn
   and join the route on foot once the game finds a clear approach.
   This includes the guard beside the train in stage 1-4.
+- **[Fallen chandelier](docs/Validation.md#fallen-chandelier).**
+  In stage 2-3 you can walk up to the wreckage and shoot through the
+  openings. The metal frame still blocks movement and gunfire.
 - **[Parked Kübelwagen](docs/Validation.md#parked-kübelwagen).**
   Shots can cross the open cabin in stage 3-1. The vehicle's body and
   wheels still provide cover.
