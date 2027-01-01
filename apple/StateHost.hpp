@@ -1,6 +1,6 @@
 // Included in os/reboot.cpp. Reuse the loader's writable segment map, but
 // never overwrite its cold boot image. Adapted from chocoguy/FrontlineRewritten
-// 07f2da25, platform/src/os/rewind.cpp. No file format or external state input.
+// 07f2da25, platform/src/os/rewind.cpp. Disk restores use the same validated transfer as in-memory loads.
 #include <dispatch/dispatch.h>
 #include <atomic>
 #include <ctime>
@@ -157,7 +157,14 @@ int transfer(int index, bool load, const Waiters& waiters) {
 }
 } // namespace states
 
+#include "StateArchive.hpp"
+
+extern "C" bool FEStatePersistent() { return disk::dir >= 0; }
+
 void StateResetSlots() {
+    if (disk::group) dispatch_group_wait(disk::group, DISPATCH_TIME_FOREVER);
+    disk::completion = disk::current = disk::requested = 0;
+    disk::ready = false;
     states::active.store(false);
     states::request.store(0);
     for (auto& s : states::slots) states::release(s);
@@ -169,11 +176,19 @@ extern "C" void EnhancedQuick(bool load) {
     if (states::active.load()) states::request.compare_exchange_strong(empty, load ? -1 : 1);
 }
 extern "C" void FEStateLevel(bool active) {
+    if (active) disk::prepare();
     states::active.store(active);
     states::request.store(0);
 }
 extern "C" int FEStateRequest() { return states::request.exchange(0); }
 extern "C" int FEStateStamp(int i) {
+    if (FEStatePersistent()) {
+        if (FEStateStatus(i) == disk::Empty) return -1;
+        time_t when = FEStateDate(i);
+        struct tm local{};
+        localtime_r(&when, &local);
+        return local.tm_hour * 10000 + local.tm_min * 100 + local.tm_sec;
+    }
     return i >= 0 && i < states::slotCount && states::slots[i].data ? states::slots[i].stamp : -1;
 }
 extern "C" int FEStateTransfer(int i, bool load) {
@@ -185,7 +200,8 @@ extern "C" int FEStateTransfer(int i, bool load) {
     int result = 0;
     if (StateDiscIdle() && StateWaiters(waiters)) {
         auto start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-        result = states::transfer(i, load, waiters);
+        result = FEStatePersistent() ? disk::transfer(i, load, waiters)
+                                     : states::transfer(i, load, waiters);
         if (std::getenv("FE_SMOKE")) {
             double ms = (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) * 1.e-6;
             std::fprintf(stderr, "[states] %s %d result=%d bytes=%zu ms=%.2f\n",

@@ -33,6 +33,8 @@ This project is not endorsed by or affiliated with EA or its licensors.
 - **[Mouse and crouch controls](docs/Input.md).** Click through the campaign
   menus, see mouse turns sooner, tune aim and scope speeds separately and
   choose **Hold** or **Toggle** for crouch.
+- **[Persistent save states](#save-states-in-enhanced).** Save your exact
+  position in Quick or five numbered slots and resume after quitting the app.
 - **[Campaign pause menu](#campaign-pause-menu).** Restart the current
   level, load your last campaign save or adjust subtitles, sound, the
   crosshair, controller sensitivity and rumble strength during a mission.
@@ -68,7 +70,7 @@ multiplayer lobby. Each profile has its own memory card and controls.
 ## Build and play
 
 You’ll need an **Apple silicon Mac**, full Xcode with its command-line tools
-selected, Git, Python 3, CMake 3.31 or newer and Ninja. The build targets
+selected, Git, Python 3, CMake 3.31 or newer, Ninja and Homebrew LLVM. The build targets
 macOS 14 or later. Testing used macOS 26.7.3 and Xcode 27.3.
 
 Use your own **USA revision 0** disc image (`GMFE69`). We tested CISO.
@@ -77,7 +79,7 @@ example path below with yours. Skip the [Homebrew](https://brew.sh/)
 command if you already have the tools.
 
 ```sh
-brew install cmake ninja python
+brew install cmake ninja python llvm
 git clone https://github.com/lifewillbeokay/moh-frontline-mac-enhanced.git
 cd moh-frontline-mac-enhanced
 ./scripts/build.sh "/path/to/your/Frontline.ciso"
@@ -94,7 +96,11 @@ Enhanced starts by default. To compare with Classic, quit the app and
 run `./scripts/run.sh --classic`. Quit and reopen normally to return to
 Enhanced.
 
-To update, quit the game, then run `git pull --ff-only` and
+The pointer tracking pass and the game use the same LLVM installation.
+The tested version was LLVM 23.1.2. Set `FRONTLINE_LLVM` to its installation
+prefix if it’s outside `/opt/homebrew/opt/llvm`.
+
+To update, keep the existing app in place, quit the game, then run `git pull --ff-only` and
 `./scripts/build.sh` in the project folder. This reuses your prepared disc.
 Supply the image path again if the prepared files are missing. If memory
 runs low, try `JOBS=2 ./scripts/build.sh`.
@@ -188,6 +194,7 @@ and other unmapped screens.
 | --- | --- |
 | Open or close Settings | **F1** or **⌘,** |
 | Quick save / load in Enhanced | **F5** / **F8** |
+| Choose a saved state in Enhanced | **⇧⌘L** |
 | Show FPS and frame time | **F9** |
 | Browse menus / select / back / Start | Arrow keys / Return / Esc / Space |
 | Move / walk | WASD / hold Left Shift |
@@ -266,15 +273,22 @@ For **five more slots**, pause with **Esc** or **Start** and choose
 the local time it was saved. The menu asks before overwriting or loading.
 A paused save returns to the pause screen. Choose **Resume** to continue.
 
-**These saves last only for the current stage.** Leaving it, restarting
-the app or quitting clears them. They never write to the campaign card.
-See [how this was tested](docs/States.md).
+**Wait for “State saved” before quitting.** After reopening the app,
+choose **Game → Load State…** (**⇧⌘L**) at the desk or press **F8** for
+Quick. The saved stage opens automatically. To load a different stage
+during a mission, quit to the desk first. State saves leave Memory Card A
+alone. Continue to use the card for long-term campaign progress.
 
-If you upgraded from a local build with persistent save states, choose
-**Game → Open Earlier Saves…** at the desk. This option appears only
-when the matching engine was preserved during the upgrade. After the
-restart, use **Game → Load State…**. Quit and reopen the app for the
-current version. Keep a backup of your original Save States folder.
+Saves require the matching build and picture settings. If you see a
+mismatch, the picker shows the settings to restore before restarting.
+If the app can’t open the save folder, it warns you at startup and saves
+only for that stage.
+
+**Earlier builds.** When you rebuild in place, the build script keeps
+the matching engines for earlier saves inside the same app. Choose
+**Game → Open Earlier Saves…** at the desk, then **Restart**. After
+the restart, use **Game → Load State…**. Quit and reopen the app to
+return to the current version. [Implementation and tests](docs/States.md)
 
 ### Campaign pause menu
 
@@ -347,6 +361,10 @@ saves from the appropriate memory card folder.
 
 - `~/Library/Application Support/Frontline Enhanced/Memory Card A/`
 - `~/Library/Application Support/Frontline Classic/Memory Card A/`
+
+Back up the app and the entire `Campaign States` folder under
+`~/Library/Application Support/Frontline Enhanced/`, including hidden keys.
+Keep `Save States` there too if you have saves from the earlier build.
 
 ## Report a problem
 

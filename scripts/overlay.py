@@ -15,6 +15,7 @@ from interaction import integrate_interaction
 from mission import integrate_mission
 from particles import integrate_particles
 from performance import integrate_performance
+from persistent import integrate_persistent
 from prop_collision import integrate_prop_collision
 from rumble import integrate_rumble
 from sources import BASE, MAC, ROOT, SETTINGS, Sources
@@ -228,6 +229,7 @@ extern "C" uint64_t EnhancedFrameCount(void) {
     integrate_particles(files)
     integrate_captions(files)
     integrate_bots(files)
+    integrate_persistent(files)
     # Classic uses the same executable, with its original preferences and card.
     for path, references in (
         (app, 3), (keys, 1), (MAC + "Bindings.swift", 1),

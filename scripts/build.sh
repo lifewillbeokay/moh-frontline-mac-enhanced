@@ -24,6 +24,7 @@ if [[ $# == 1 ]]; then
 fi
 python3 scripts/verify.py
 python3 scripts/caption_pack.py
+bash scripts/state_compiler.sh
 python3 scripts/overlay.py
 cmake -S .build/src -B .build/mac -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
@@ -60,18 +61,7 @@ plutil -replace CFBundleIdentifier -string "$identifier" "$info"
 plutil -replace NSDocumentsFolderUsageDescription -string \
     "Frontline needs to open the disc or memory card folder you selected in Documents." "$info"
 
-# Some local builds wrote persistent states tied to the exact executable
-# and game module. Preserve that pair for playback, without copying saves.
-reader=Contents/PlugIns/Campaign.bundle
-if [[ -d "$output/$reader" ]]; then
-    codesign --verify --deep --strict "$output/$reader"
-    ditto "$output/$reader" "$app/$reader"
-elif [[ -d "$output" ]] && [[ $(plutil -extract FEPrivateStates raw -o - "$output/Contents/Info.plist" 2>/dev/null || true) == true ]]; then
-    codesign --verify --deep --strict "$output"
-    ditto "$output" "$app/$reader"
-    plutil -replace CFBundlePackageType -string BNDL "$app/$reader/Contents/Info.plist"
-    codesign --force --sign - "$app/$reader"
-fi
+python3 scripts/state_readers.py "$output" "$app"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 if [[ -d "$output" ]]; then mv "$output" "$work/previous"; fi

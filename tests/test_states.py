@@ -107,6 +107,12 @@ extern "C" int FEStateTransfer(int slot, bool load) {
     } else slotStamp = 0;
     return 1;
 }
+extern "C" bool FEStatePersistent() { return false; }
+extern "C" int FEStateCompleted() { return 0; }
+extern "C" const char* FEStateMessage(int) { return ""; }
+extern "C" void FEStateReindex() {}
+extern "C" void FEStateAudioBoundary(bool) {}
+extern "C" void FEStateResumeTiming() {}
 #include "StatePoint.hpp"
 int main() {
     states::begin();
@@ -161,6 +167,13 @@ int main() {
     request = 1;
     states::point();
     assert(calls == 43);
+    g_uiGameState = 0;
+    expectedSlot = 2;
+    busy = 1;
+    states::cold(2);
+    assert(calls == 44 && states::pending == -3);
+    states::point();
+    assert(calls == 45 && message == "State loaded" && !states::pending);
 }
 """
         with tempfile.TemporaryDirectory() as tmp:

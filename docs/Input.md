@@ -80,7 +80,8 @@ within the actual display area. Clicks in the black bars are ignored.
   layout, then the controller diagram to confirm.
 - The [campaign pause screen](../README.md#campaign-pause-menu) keeps
   Frontline’s backdrop, title, typeface, objectives and input prompts.
-  **Save States** lists the quick save and five in-memory slots.
+  **Save States** lists the quick save and five numbered slots.
+  After restarting, use **Game → Load State…** (**⇧⌘L**) at the desk.
   Restart, menu loads, overwrites and Quit start with **No** selected.
   Enhanced reserves **F5** and **F8** for immediate quick save and load.
   **Esc**, **B** and right-click back out one page at a time.

@@ -211,19 +211,34 @@ struct FrontlineCommands: Commands {
 
     // Earlier persistent saves need the exact engine that wrote them.
     // Hand over the process at the desk so only one engine owns the card.
-    private static let campaign = Bundle.main.builtInPlugInsURL
-        .flatMap { Bundle(url: $0.appendingPathComponent("Campaign.bundle")) }?.executablePath
+    private static let readers: [Bundle] = {
+        guard let folder = Bundle.main.builtInPlugInsURL,
+              let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        else { return [] }
+        return files.filter { $0.pathExtension == "bundle" }.compactMap { Bundle(url: $0) }
+            .filter { $0.executablePath != nil }
+    }()
 
-    private func openEarlierSaves(_ path: String) {
+    private func openEarlierSaves() {
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 30))
+        for reader in Self.readers {
+            let build = reader.object(forInfoDictionaryKey: "FEStateBuild") as? String
+            picker.addItem(withTitle: build.map { "Campaign saves · " + $0.prefix(6) + "…" + $0.suffix(6) } ?? "Original campaign saves")
+        }
         let alert = NSAlert()
+        if Self.readers.count > 1 { alert.accessoryView = picker }
         alert.messageText = "Restart to open earlier saves?"
         alert.informativeText = "After the restart, choose Game → Load State… at the desk. Quit and reopen Frontline Enhanced to return to the current version."
         alert.addButton(withTitle: "Restart")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn, menu.duelAvailable else { return }
+        guard alert.runModal() == .alertFirstButtonReturn, menu.duelAvailable,
+              Self.readers.indices.contains(picker.indexOfSelectedItem),
+              let path = Self.readers[picker.indexOfSelectedItem].executablePath else { return }
         if UserDefaults.frontline.synchronize() {
+            FEStateDrain()
             unsetenv("FRONTLINE_RESTART")
             _ = execv(path, CommandLine.unsafeArgv)
+            FEStateRestartFailed()
         }
         NSAlert(error: CocoaError(.executableLoad)).runModal()
     }
@@ -259,11 +274,14 @@ struct FrontlineCommands: Commands {
                 Button("Quick Save") { EnhancedQuick(false) }
                     .keyboardShortcut(KeyEquivalent("\u{F708}"), modifiers: [])
                     .disabled(!menu.ready || menu.visible)
-                Button("Quick Load") { EnhancedQuick(true) }
+                Button("Load State…") { CampaignStates.choose() }
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+                    .disabled(!menu.ready || menu.visible)
+                Button("Quick Load") { CampaignStates.load(0) }
                     .keyboardShortcut(KeyEquivalent("\u{F70B}"), modifiers: [])
                     .disabled(!menu.ready || menu.visible)
-                if let path = Self.campaign {
-                    Button("Open Earlier Saves…") { openEarlierSaves(path) }
+                if !Self.readers.isEmpty {
+                    Button("Open Earlier Saves…") { openEarlierSaves() }
                         .disabled(!menu.duelAvailable || menu.visible)
                 }
             }
@@ -370,10 +388,12 @@ private struct SettingsPanel: View {
             restartFailed = true
             return
         }
-        // Replace this process so two instances never share a memory card.
+        // Let an outstanding slot commit before replacing the process.
+        FEStateDrain()
         unsetenv("FRONTLINE_RESTART")
         // Preserve command-line disc and memory card overrides across restart.
         _ = execv(path, CommandLine.unsafeArgv)
+        FEStateRestartFailed()
         restartFailed = true
     }
 }
