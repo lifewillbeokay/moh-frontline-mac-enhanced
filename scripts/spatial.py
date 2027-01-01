@@ -7,17 +7,17 @@ from sources import Sources
 
 def integrate_spatial(files: Sources) -> None:
     weapon = "FrontlineDecompiled/src/game/weapon.cpp"
-    files.before(weapon, "void CWeapon::FireBullet() {", 'extern "C" bool EnhancedSpatialActive();\n')
+    files.before(weapon, "void CWeapon::FireBullet() {", 'extern "C" bool EnhancedSpatialActive();\nextern "C" bool EnhancedMissionEnabled();\n')
     # Event 1 uses slot 3 for the report. The original projectile path
     # leaves it centered. Supplying the range as well can silence the gun.
     files.edit(weapon, "            sound[6] = SoundDistance(pos);\n        }",
                 """            sound[6] = SoundDistance(pos);
-        } else if (EnhancedSpatialActive() && !g_bInMultiplayerMode &&
+        } else if (EnhancedMissionEnabled() && !g_bInMultiplayerMode &&
                    m_pHolder->AsSoldierObject() && g_Shell.GetSoundModeValue() != SOUNDMODE_MONO) {
             if (auto* listener = g_scene.GetPlayer(0)) {
                 const u16 bearing = GetAzimuth(m_aimOrigin, listener);
                 // Zero angle and zero distance mean unpositioned in the driver.
-                sound[3] = bearing ? bearing : 1;
+                if (EnhancedSpatialActive()) sound[3] = bearing ? bearing : 1;
             }
         }""")
     driver = "FrontlineDecompiled/src/ea/snd/snddrv.c"
@@ -37,29 +37,36 @@ void SNDPLATFORM_set3dpos(int voice) {
 static_assert(kFrameSamples == mixer::Headphones::frames);
 mixer::Headphones g_headphones;
 static_assert(AX_MAX_VOICES <= mixer::Headphones::hardware);
-mixer::Direction g_positions[AX_MAX_VOICES];
+struct OutputVoice {
+    mixer::Direction direction;
+    mixer::Muffle filter;
+};
+OutputVoice g_positions[AX_MAX_VOICES];
 void ClearDirections() {
-    std::fill_n(g_positions, AX_MAX_VOICES, mixer::Direction{});
+    std::fill_n(g_positions, AX_MAX_VOICES, OutputVoice{});
     g_headphones.reset();
 }""")
-    files.edit(audio, "void MixVoice(AXPB& pb) {", """void MixVoice(AXPB& pb, int index) {
-    auto& direct = index >= 0 ? g_headphones.direct() : g_bus[kMain];""")
+    files.edit(audio, "void MixVoice(AXPB& pb) {", """void MixVoice(AXPB& pb, int index, bool positioned) {
+    auto& direct = positioned ? g_headphones.direct() : g_bus[kMain];""")
     for index, channel in enumerate("LRS"):
         anchor = f"&pb.mix.vDelta{channel}, g_bus[kMain][{index}]"
         files.edit(audio, anchor, anchor.replace("g_bus[kMain]", "direct"))
+    files.before(audio, "    for (Send& send : sends) {", """    s32 filtered[kFrameSamples];
+    auto* dry = g_positions[index].filter.dry(out, filtered, kFrameSamples);
+""")
+    files.after(audio, "    for (Send& send : sends) {",
+                "\n        const auto* samples = &send < sends + 3 ? dry : out;")
+    files.edit(audio, "(out[i] * v) >> 15", "(samples[i] * v) >> 15")
     files.after(audio, "        *send.vol = (u16)v;\n    }",
-                 '\n    if (index >= 0) g_headphones.add(index, g_positions[index]);')
+                 '\n    if (positioned) g_headphones.add(index, g_positions[index].direction);')
     files.edit(audio, "    for (AXVPB& p : g_voices) {",
                 """    const bool spatial = EnhancedMissionEnabled() && g_headphones.begin();
     int routed = 0;
     for (AXVPB& p : g_voices) {""")
-    files.edit(audio, "            MixVoice(p.pb);", """            auto& source = g_positions[p.index];
-            if (spatial && (source.positioned || source.elevation != 0)) {
-                MixVoice(p.pb, p.index);
-                ++routed;
-            } else {
-                MixVoice(p.pb, -1);
-            }""")
+    files.edit(audio, "            MixVoice(p.pb);", """            const auto& source = g_positions[p.index].direction;
+            const bool positioned = spatial && (source.positioned || source.elevation != 0);
+            MixVoice(p.pb, p.index, positioned);
+            routed += positioned;""")
     files.after(audio, "    u32 voices, voicesMost;", '\n    int spatialPeak;')
     files.edit(audio, "    if (EnhancedMissionEnabled())\n        mixer::downmix(", """    if (spatial) {
         routed += g_headphones.finish(g_bus[kMain]);
@@ -82,7 +89,7 @@ void EnhancedSoftwareMix(const mixer::SoftwareBlock* block, s32** aux) {
 }
 void EnhancedDirection(AXVPB* voice, u16 angle, bool placed) {
     if (voice && voice->index < AX_MAX_VOICES) {
-        auto& direction = g_positions[voice->index];
+        auto& direction = g_positions[voice->index].direction;
         direction.angle = angle;
         direction.positioned = placed;
         if (!placed) direction.elevation = 0;
@@ -90,7 +97,11 @@ void EnhancedDirection(AXVPB* voice, u16 angle, bool placed) {
 }
 void EnhancedElevation(AXVPB* voice, s16 elevation) {
     if (voice && voice->index < AX_MAX_VOICES)
-        g_positions[voice->index].elevation = elevation;
+        g_positions[voice->index].direction.elevation = elevation;
+}
+void EnhancedOcclusion(AXVPB* voice, int handle, bool blocked) {
+    if (voice && voice->index < AX_MAX_VOICES)
+        g_positions[voice->index].filter.set(handle, blocked);
 }
 
 void AXInit(void) {

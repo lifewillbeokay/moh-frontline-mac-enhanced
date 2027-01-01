@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Muffle.hpp"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -18,6 +19,14 @@ struct SoftwareBlock {
         int16_t height;
         float mono[frames];
     } voices[slots];
+    Muffle filters[slots];
+    float scratch[frames];
+
+    float* dry(int slot, float* input, int samples) {
+        if (unsigned(slot) >= slots || unsigned(samples) > frames) return input;
+        return filters[slot].dry(input, scratch, samples);
+    }
+
     int outputs;
     bool any;
     int32_t replacement[3][frames];

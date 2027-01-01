@@ -94,16 +94,28 @@ int main() {
                 v.pb.mix.vAuxAL = 12000;
                 v.pb.mix.vDeltaAuxAL = 3;
                 AXPB control = v.pb;
-                MixVoice(control, -1);
+                AXPB muffled = v.pb;
+                MixVoice(control, 0, false);
+                const int attack[] = {g_bus[kMain][0][0], g_bus[kMain][1][0], g_bus[kMain][2][0]};
+                assert(attack[0] || attack[1] || attack[2]);
                 mixer::Headphones::Bus aux;
                 std::memcpy(aux, g_bus[kAuxA], sizeof(aux));
                 std::memset(g_bus, 0, sizeof(g_bus));
-                MixVoice(v.pb, 0);
+                EnhancedOcclusion(&v, 1, true);
+                MixVoice(muffled, 0, false);
+                assert(!std::memcmp(&control, &muffled, sizeof(control)));
+                assert(!std::memcmp(aux, g_bus[kAuxA], sizeof(aux)));
+                // At the attack the one-pole filter passes 1/4 of the input at 40% gain.
+                for (int c = 0; c < 3; ++c)
+                    assert(std::abs(g_bus[kMain][c][0] * 10 - attack[c]) < 10);
+                EnhancedOcclusion(&v, 2, false);
+                std::memset(g_bus, 0, sizeof(g_bus));
+                MixVoice(v.pb, 0, true);
                 assert(!std::memcmp(&control, &v.pb, sizeof(control)));
                 assert(!std::memcmp(aux, g_bus[kAuxA], sizeof(aux)));
                 g_headphones.finish(g_bus[kMain]);
             } else {
-                MixVoice(v.pb, -1);
+                MixVoice(v.pb, 0, false);
             }
             mixer::downmix(g_bus[kMain][0], g_bus[kMain][1], g_bus[kMain][2], kFrameSamples);
             s16 frames[kFrameSamples][2];
