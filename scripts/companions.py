@@ -4,7 +4,15 @@ from sources import GAME, Sources
 
 
 def integrate_companions(files: Sources) -> None:
-    files.install(GAME, "Companion.hpp", "CompanionScene.hpp", "Patrol.hpp", "PatrolScene.hpp")
+    files.install(GAME, "Companion.hpp", "CompanionScene.hpp", "Gerrit.hpp", "Patrol.hpp", "PatrolScene.hpp")
+    soldier = GAME + "Soldier_object.cpp"
+    attempt = "int CSoldierObject::AttemptUpdate(float dt) {"
+    files.before(soldier, attempt, """#include "game/world_object.h"
+extern "C" bool EnhancedMissionEnabled();
+#include "Gerrit.hpp"
+
+""")
+    files.after(soldier, attempt, "\n    if (waitForBalcony(*this)) Halt();")
     scene = GAME + "scene.cpp"
     files.before(scene, "void CScene::Update(float dt) {",
                   '#include "CompanionScene.hpp"\n#include "PatrolScene.hpp"\n')
