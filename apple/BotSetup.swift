@@ -221,7 +221,14 @@ struct BotLobby {
         case map, weapons, count, time, kills, split, characters, start, local
         case portrait(Int), difficulty(Int), done
     }
-    enum Command { case up, down, left, right, confirm, back }
+    enum Command: Equatable {
+        case up, down, left, right, confirm, back
+        case hover(Row), rate(port: Int, level: Int)
+
+        static let keys: [UInt16: Command] = [
+            123: .left, 124: .right, 125: .down, 126: .up, 36: .confirm, 76: .confirm, 53: .back
+        ]
+    }
     enum Result { case stay, play, local, close }
     static let rules: [Row] = [.map, .weapons, .count, .time, .kills, .split, .characters, .start, .local]
     var row = Row.map
@@ -241,6 +248,13 @@ struct BotLobby {
             [Row.portrait($0), .difficulty($0)]
         } + [.done]
         switch command {
+        case .hover(let target):
+            row = target
+            Cue.change.play()
+        case .rate(let port, let level):
+            row = .difficulty(port)
+            choices.setSkill(level, port: port)
+            Cue.select.play()
         case .back:
             Cue.back.play()
             if !selecting { return .close }
@@ -282,6 +296,7 @@ struct BotLobby {
 
 struct BotSetup: View {
     @ObservedObject var menu: GameMenu
+    let lobby: BotLobby
     @ObservedObject private var choices = BotPreferences.shared
     @State private var keyboard: Any?
     private let art = BotRoster.current
@@ -327,7 +342,7 @@ struct BotSetup: View {
                         .frame(width: 8, height: 8).shadow(color: .black, radius: 1, y: 1)
                 }
             }.padding(.horizontal, 20)
-            Text(menu.lobby.selecting ? "CHARACTER SELECT" : "MULTIPLAYER SETUP")
+            Text(lobby.selecting ? "CHARACTER SELECT" : "MULTIPLAYER SETUP")
                 .font(.custom("Georgia-Bold", fixedSize: 31)).tracking(0.4)
                 .foregroundStyle(Color(red: 0.12, green: 0.16, blue: 0.20))
                 .shadow(color: .white.opacity(0.7), radius: 0, y: 1)
@@ -360,22 +375,17 @@ struct BotSetup: View {
     }
 
     private func hover(_ row: BotLobby.Row, _ inside: Bool) {
-        if inside && menu.lobby.row != row {
-            menu.lobby.usingPad = false
-            menu.lobby.row = row
-            BotLobby.Cue.change.play()
-        }
+        if inside && lobby.row != row { menu.duelCommand(.hover(row)) }
     }
 
     private func action(_ text: String, _ row: BotLobby.Row, size: CGFloat = 19) -> some View {
         Button {
-            menu.lobby.row = row
-            menu.duelCommand(.confirm)
+            menu.duelCommand(.confirm, at: row)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrowtriangle.right.fill").font(.system(size: 11))
-                    .foregroundStyle(highlight).opacity(menu.lobby.row == row ? 1 : 0)
-                label(text, size: size, color: menu.lobby.row == row ? highlight : ivory)
+                    .foregroundStyle(highlight).opacity(lobby.row == row ? 1 : 0)
+                label(text, size: size, color: lobby.row == row ? highlight : ivory)
                 Color.clear.frame(width: 11, height: 1)
             }.frame(height: 32).contentShape(Rectangle())
         }.onHover { hover(row, $0) }
@@ -383,12 +393,11 @@ struct BotSetup: View {
 
     private func arrow(_ row: BotLobby.Row, _ right: Bool, _ title: String, width: CGFloat = 30) -> some View {
         Button {
-            menu.lobby.row = row
-            menu.duelCommand(right ? .right : .left)
+            menu.duelCommand(right ? .right : .left, at: row)
         } label: {
             Image(systemName: right ? "arrowtriangle.right.fill" : "arrowtriangle.left.fill")
                 .font(.system(size: 13))
-                .foregroundStyle(menu.lobby.row == row ? highlight : ivory.opacity(0.65))
+                .foregroundStyle(lobby.row == row ? highlight : ivory.opacity(0.65))
                 .shadow(color: .black, radius: 1, y: 1)
                 .frame(width: width, height: 30).contentShape(Rectangle())
         }.accessibilityLabel((right ? "Next " : "Previous ") + title)
@@ -397,15 +406,14 @@ struct BotSetup: View {
     private func rule(_ title: String, _ text: String, _ row: BotLobby.Row? = nil) -> some View {
         let wide = row == .map || row == .weapons
         return HStack(spacing: 0) {
-            label(title, color: row == menu.lobby.row ? highlight : ivory)
+            label(title, color: row == lobby.row ? highlight : ivory)
                 .frame(width: 133, alignment: .leading)
             if let row {
                 arrow(row, false, title)
                 Button {
-                    menu.lobby.row = row
-                    menu.duelCommand(.right)
+                    menu.duelCommand(.right, at: row)
                 } label: {
-                    label(text, size: 16, color: menu.lobby.row == row ? highlight : ivory)
+                    label(text, size: 16, color: lobby.row == row ? highlight : ivory)
                         .frame(width: wide ? 337 : 110, height: 30, alignment: wide ? .leading : .center)
                         .contentShape(Rectangle())
                 }
@@ -442,7 +450,7 @@ struct BotSetup: View {
                 rule("Kill Limit", "\(choices.kills) kills", .kills)
                 rule("Split Screen", choices.split ? "On" : "Off", .split)
                 action("Character Select", .characters).padding(.leading, -17).padding(.top, 6)
-                if menu.lobby.solo {
+                if lobby.solo {
                     action("Start Bot Match", .start, size: 22).padding(.leading, -17).padding(.top, 6)
                 } else {
                     label("Disconnect extra controllers for bots", size: 14, color: brass)
@@ -464,15 +472,14 @@ struct BotSetup: View {
         let row = BotLobby.Row.portrait(port)
         let model = choices.models[port]
         let title = port == 0 ? "Player 1" : "Bot \(port)"
-        let active = menu.lobby.row == row
+        let active = lobby.row == row
         let stripe = stripes[port]
         return VStack(spacing: 5) {
             label(title, size: 19, color: active ? highlight : ivory).frame(height: 23)
             HStack(spacing: 0) {
                 arrow(row, false, title, width: 24)
                 Button {
-                    menu.lobby.row = row
-                    menu.duelCommand(.right)
+                    menu.duelCommand(.right, at: row)
                 } label: {
                     sheet(art.portraits[model]).frame(width: 86, height: 185)
                         .padding(2).background(active ? highlight : ivory.opacity(0.7))
@@ -498,9 +505,7 @@ struct BotSetup: View {
                 arrow(row, false, title, width: 24)
                 ForEach(BotPreferences.levels.indices, id: \.self) { level in
                     Button {
-                        menu.lobby.row = row
-                        choices.setSkill(level, port: port)
-                        BotLobby.Cue.select.play()
+                        menu.duelCommand(.rate(port: port, level: level))
                     } label: {
                         Image(systemName: level <= skill ? "star.fill" : "star")
                             .font(.system(size: 16))
@@ -511,7 +516,7 @@ struct BotSetup: View {
                 }
                 arrow(row, true, title, width: 24)
             }
-            label(BotPreferences.levels[skill], size: 15, color: menu.lobby.row == row ? highlight : ivory)
+            label(BotPreferences.levels[skill], size: 15, color: lobby.row == row ? highlight : ivory)
         }.onHover { hover(row, $0) }
     }
 
@@ -541,7 +546,7 @@ struct BotSetup: View {
     }
 
     private var footer: some View {
-        let pad = menu.lobby.usingPad
+        let pad = lobby.usingPad
         return HStack {
             prompt(pad ? "✚" : "← ↑ ↓ →", "CHANGE", Color(white: 0.22))
             Spacer()
@@ -561,17 +566,8 @@ struct BotSetup: View {
         keyboard = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let handled: Bool = MainActor.assumeIsolated {
                 guard menu.settingUpDuel, event.window?.isKeyWindow == true,
-                      event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
-                let command: BotLobby.Command
-                switch event.keyCode {
-                case 123: command = .left
-                case 124: command = .right
-                case 125: command = .down
-                case 126: command = .up
-                case 36, 76: command = .confirm
-                case 53: command = .back
-                default: return false
-                }
+                      event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                      let command = BotLobby.Command.keys[event.keyCode] else { return false }
                 if !event.isARepeat || (command != .confirm && command != .back) {
                     menu.duelCommand(command)
                 }
@@ -590,7 +586,7 @@ struct BotSetup: View {
                 Color.black.opacity(0.18)
                 chart.position(x: 320, y: 251)
                 header.position(x: 320, y: 40)
-                if menu.lobby.selecting { characters } else { setup }
+                if lobby.selecting { characters } else { setup }
                 footer.position(x: 320, y: 457)
             }.frame(width: 640, height: 480).clipped()
                 .buttonStyle(.plain).foregroundStyle(.white)

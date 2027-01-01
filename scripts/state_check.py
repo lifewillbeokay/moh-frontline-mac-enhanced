@@ -1,15 +1,14 @@
 """Exercise the real frame boundary in a private module with a disposable card."""
+
 import argparse
-import os
 import re
-import subprocess
-import tempfile
+from pathlib import Path
 
 from body_benchmark import PLAYER, STATE
-from game_probe import build
-from mission_check import BOOT, instrument as mission
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe
+from mission_check import BOOT
+from mission_check import instrument as mission
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "state-check"
@@ -41,7 +40,7 @@ ROUTE = r"""
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "input":
         anchor = "        NativeTakeInput(dev, dev == 0 && Playing(), &s_native[dev]);"
         return replace_once(source, anchor, anchor + INPUT)
@@ -65,27 +64,16 @@ def instrument(name, source):
     return replace_once(source, "            states::point();", ROUTE)
 
 
-def run(module, stage, loads, *, enhanced=True, spatial=False, duration=12):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))}
+def run(module: Path, stage: str, loads: int, *, enhanced: bool = True, spatial: bool = False,
+        duration: int = 12) -> list[str]:
     suffix = "-spatial" if spatial else ""
     path = OUT / f"{stage}-{loads}-{int(enhanced)}{suffix}.log"
-    with tempfile.TemporaryDirectory(dir=OUT) as directory, path.open("w") as log:
-        env.update(
-            FRONTLINE_CARD_A=directory, FRONTLINE_GAME_IMAGE=str(module),
-            FRONTLINE_MODE="classic", FRONTLINE_RENDERER="modern", FRONTLINE_RESOLUTION="480",
-            FRONTLINE_MSAA="1", FE_SMOKE="1", FE_STATE_CHECK="1", FE_BODIES="1",
-            PROBE_MAP=stage, PROBE_LOADS=str(loads),
-        )
-        if enhanced:
-            env["FE_MISSION"] = "1"
-        if spatial:
-            env.update(FE_SPATIAL="1", FRONTLINE_AUDIO_LOG="1")
-        seconds = duration + loads // 4
-        subprocess.run([RUNNER, DISC, str(seconds), "-", ""], env=env, stdout=log,
-                       stderr=subprocess.STDOUT, timeout=seconds + 30, check=True)
-        if os.listdir(directory):
-            raise ValueError("Unexpected card write")
-    text = path.read_text(errors="replace")
+    seconds = duration + loads // 4
+    audio = 1 if spatial else None
+    text = run_probe(module, path, seconds, timeout=seconds + 30,
+                     options=dict(FE_STATE_CHECK=1,
+                                  FE_BODIES=1, PROBE_MAP=stage, PROBE_LOADS=loads,
+                                  FE_MISSION=1 if enhanced else None, FE_SPATIAL=audio, FRONTLINE_AUDIO_LOG=audio))
     if spatial:
         counts = re.findall(r"\[spatial\] (\d+) directional voices", text)
         if not counts or "Render failed" in text:
@@ -99,7 +87,7 @@ def run(module, stage, loads, *, enhanced=True, spatial=False, duration=12):
     return validate(text, stage, loads if enhanced else 0)
 
 
-def validate(text, stage, n):
+def validate(text: str, stage: str, n: int) -> list[str]:
     if f"[test] level 0 {stage.replace('_', ' ')} difficulty" not in text:
         raise ValueError(f"Wrong stage for {stage}")
     if text.count("[states] save 0 result=1") != int(n > 0):
@@ -119,7 +107,7 @@ def validate(text, stage, n):
     return trace
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--loads", type=int, default=1)
     p.add_argument("--all", action="store_true", help="Check every stage opening")

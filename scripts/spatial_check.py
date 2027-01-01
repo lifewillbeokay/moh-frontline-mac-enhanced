@@ -1,8 +1,8 @@
 """Exercise the built game's speaker table, DSP gains and host mixer without a device."""
 import math
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / ".build"
 
@@ -130,7 +130,7 @@ int main() {
 """
 
 
-def sweep(root):
+def sweep(root: Path) -> str:
     src = root / "src"
     platform = src / "platform"
     game = src / "FrontlineDecompiled"
@@ -138,7 +138,7 @@ def sweep(root):
         d = Path(tmp)
         (d / "pan.cpp").write_text(GAME)
         (d / "test.cpp").write_text("#include <initializer_list>\n" + HOST)
-        shared = ["clang++", "-O3", "-DFRONTLINE_NATIVE=1", "-idirafter", game / "include"]
+        shared: list[str | Path] = ["clang++", "-O3", "-DFRONTLINE_NATIVE=1", "-idirafter", game / "include"]
         subprocess.run(shared + ["-DBUILD_VERSION=0", "-DVERSION_GMFE69", "-Wno-everything",
                        "-include", platform / "include/msl_compat.h", "-idirafter", root / "local/include",
                        "-I", game / "src/ea/snd", "-c", d / "pan.cpp", "-o", d / "pan.o"], check=True)
@@ -148,7 +148,11 @@ def sweep(root):
         return subprocess.check_output([d / "test"], text=True)
 
 
-def check(root):
+def correlation(a: tuple[int, ...], b: tuple[int, ...]) -> float:
+    return sum(x*y for x, y in zip(a, b, strict=True)) / math.sqrt(sum(x*x for x in a) * sum(y*y for y in b))
+
+
+def check(root: Path) -> None:
     rows = {}
     for row in sweep(root).splitlines():
         mode, angle, *values = map(int, row.split())
@@ -174,34 +178,32 @@ def check(root):
     l, r, pl, pr, *_ = rows[4, 192]
     assert l > 2*r and pr > pl
     front, rear = (rows[4, i][4:] for i in (0, 128))
-    correlation = sum(a*b for a, b in zip(front, rear)) / math.sqrt(
-        sum(a*a for a in front) * sum(b*b for b in rear))
-    print(f"Front/rear correlation {correlation:.3f}")
-    assert abs(correlation) < 0.95
+    front_rear = correlation(front, rear)
+    print(f"Front/rear correlation {front_rear:.3f}")
+    assert abs(front_rear) < 0.95
 
     # Original stereo cannot distinguish a reflection across the ear axis.
     assert all(rows[5, i] == rows[5, (128-i) % 256] for i in range(256))
     assert rows[5, 64][0] == rows[5, 192][1] == 0
     assert rows[5, 64][1] == rows[5, 192][0] > 0
     a, b = rows[6, 0], rows[6, 128]
-    corr = sum(x*y for x, y in zip(a, b)) / math.sqrt(sum(x*x for x in a)*sum(y*y for y in b))
+    corr = correlation(a, b)
     assert abs(corr) < 0.95
     errors, correlations = [], []
     for i in range(256):
         channels = [rows[6, i][c::2] for c in (0, 1)]
-        left, right = (sum(x*x for x in samples) for samples in channels)
+        energy_l, energy_r = (sum(x*x for x in samples) for samples in channels)
         pl, pr = (max(range(160), key=lambda j: abs(samples[j])) for samples in channels)
         l, r, axl, axr, *ax = rows[4, i]
-        errors.append(abs(10 * math.log10((right / left) / (r / l))))
+        errors.append(abs(10 * math.log10((energy_r / energy_l) / (r / l))))
         # A one-count rounding difference can swap tied peaks. Check each
         # full ear response at zero lag and verify side delays separately.
         for c, samples in enumerate(channels):
             ref = ax[c::2]
-            correlations.append(sum(x*y for x, y in zip(ref, samples)) / math.sqrt(
-                sum(x*x for x in ref)*sum(y*y for y in samples)))
+            correlations.append(correlation(tuple(ref), samples))
         if i in (64, 192):
             assert pl - pr == axl - axr
-            print(f"Software {i * 360 / 256:g}°, R/L {10 * math.log10(right/left):.2f} dB, L-R {pl-pr} samples")
+            print(f"Software {i * 360 / 256:g}°, R/L {10 * math.log10(energy_r/energy_l):.2f} dB, L-R {pl-pr} samples")
     print(f"Software front/rear correlation 1.000 -> {corr:.3f}, max AX difference "
           f"{max(errors):.4f} dB, minimum ear correlation {min(correlations):.7f}")
     assert max(errors) < 0.1 and min(correlations) > 0.9999

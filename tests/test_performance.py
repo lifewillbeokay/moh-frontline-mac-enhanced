@@ -1,10 +1,11 @@
 """Deterministic traces exercise the same deadline picker and report as the game."""
 
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from native import check_cpp
 
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "scripts"))
@@ -12,7 +13,7 @@ from benchmark import NTSC, analyze, copy_fixture, measure
 from particle_check import validate as check_turn
 
 
-def synthetic(rate, *, skip=None, speed=1):
+def synthetic(rate: int, *, skip: int | None = None, speed: float = 1) -> str:
     # One whole second of display callbacks per 'rate', with 1000 NTSC
     # simulation steps per 1001 host frames at 60 Hz.
     events = []
@@ -32,7 +33,7 @@ def synthetic(rate, *, skip=None, speed=1):
 
 
 class PerformanceTests(unittest.TestCase):
-    def test_refresh_independence(self):
+    def test_refresh_independence(self) -> None:
         base = measure(synthetic(60), 0, 20, 60)
         double = measure(synthetic(120), 0, 20, 120)
         for metric in ("ticks", "retraces", "updates_hz", "speed_percent"):
@@ -44,7 +45,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertGreater(double["repeats"], 1199)
         self.assertEqual(double["callbacks_hz"], 120)
 
-    def test_stall_and_clock_faults_are_separate(self):
+    def test_stall_and_clock_faults_are_separate(self) -> None:
         data = synthetic(60, skip=501)
         result = measure(data, 0, 20, 60)
         self.assertEqual(result["combined_steps"], 1)
@@ -62,7 +63,7 @@ class PerformanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Blank"):
             measure(data.replace("[show] 0 0 0", "[show] 0 0 1"), 0, 20, 60)
 
-    def test_comparison_needs_proof_of_native_rendering_and_pixel_match(self):
+    def test_comparison_needs_proof_of_native_rendering_and_pixel_match(self) -> None:
         trace = """[bench] meshes=1 lighting=0 replay=0
 [check] Metal samples=1
 [check] opened 6_1
@@ -89,7 +90,7 @@ class PerformanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 analyze(broken, "metal", "parity", 60)
 
-    def test_particle_turn_needs_movement_and_exact_picture(self):
+    def test_particle_turn_needs_movement_and_exact_picture(self) -> None:
         trace = """[check] opened 6_2
 [particles] turned 300 emitters
 [check] classic=1 scale=3 aa=1 frame=2160x1344 visible=710 playing=1
@@ -106,7 +107,7 @@ class PerformanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_turn(problem, 3, 1)
 
-    def test_card_copy_is_private_and_header_checked(self):
+    def test_card_copy_is_private_and_header_checked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             card = root / "slot"
@@ -130,7 +131,7 @@ class PerformanceTests(unittest.TestCase):
             (card / "fixture.gci").write_bytes(b"changed")
             self.assertEqual(original.read_bytes(), data)
 
-    def test_display_phase_under_jitter(self):
+    def test_display_phase_under_jitter(self) -> None:
         cpp = r"""
 #include "apple/Pacing.hpp"
 #include <cassert>
@@ -200,16 +201,7 @@ int main() {
     assert(!DisplayPhase::queued(f,3));
 }
 """
-        with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / "cadence"
-            subprocess.run(
-                ["c++", "-std=c++17", "-x", "c++", "-", "-o", exe],
-                cwd=PROJECT,
-                text=True,
-                input="#include <initializer_list>\n" + cpp,
-                check=True,
-            )
-            subprocess.run([exe], check=True, cwd=tmp)
+        check_cpp('#include <initializer_list>\n' + cpp)
 
 
 if __name__ == "__main__":

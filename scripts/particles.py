@@ -1,54 +1,44 @@
 """Adapt Chocoguy's emitter batching idea (b1735aa) to v2's Metal mesh pass."""
 
-from interaction import GAME
+from sources import APPLE, GAME, Sources
 
 
-def integrate_particles(edit, files, root):
+def integrate_particles(files: Sources) -> None:
     mesh = "platform/src/mesh/"
     gx = "platform/src/gx/"
 
-    def read(name):
-        return (root / "apple" / (name + ".hpp")).read_text()
-
-    files["FrontlineDecompiled/include/native/Particles.hpp"] = read("Particles")
-    files[GAME + "ParticleInput.hpp"] = read("ParticleInput")
-    files[mesh + "ParticleDraw.hpp"] = read("ParticleDraw")
+    files.install("FrontlineDecompiled/include/native/", "Particles.hpp")
+    files.install(GAME, "ParticleInput.hpp")
+    files.install(mesh, "ParticleDraw.hpp")
     game = GAME + "particlesystem.cpp"
-    edit(game, '#include "native/render.h"',
-         '#include "native/render.h"\n#include "native/Particles.hpp"')
-    edit(game, "    g_CurrentSeed = seed;\n    for (int frame",
-         '    #include "ParticleInput.hpp"\n    g_CurrentSeed = seed;\n    for (int frame')
-    edit(game, "    GXSetCurrentMtx(0);",
-         """    if (submitted == particles::Compare) EnhancedParticlesEndCompare();
-    GXSetCurrentMtx(0);""")
+    files.after(game, '#include "native/render.h"', '\n#include "native/Particles.hpp"')
+    files.before(game, "    g_CurrentSeed = seed;\n    for (int frame", '    #include "ParticleInput.hpp"\n')
+    files.before(game, "    GXSetCurrentMtx(0);",
+                  '    if (submitted == particles::Compare) EnhancedParticlesEndCompare();\n')
 
     draw = mesh + "mesh_draw.mm"
-    edit(draw, '#include "mesh_shader.h"',
-         '#include "mesh_shader.h"\n#include "native/Particles.hpp"\n#include <vector>')
-    edit(draw, "id<MTLBuffer> g_unorm;", "id<MTLBuffer> g_quadIndices;\nid<MTLBuffer> g_unorm;")
-    edit(draw, "        float unorm[256];",
-         """        // One shared index buffer with GX's original quad diagonal and order.
+    files.edit(draw, '#include "mesh_shader.h"',
+                '#include "mesh_shader.h"\n#include "native/Particles.hpp"\n#include <vector>')
+    files.before(draw, "id<MTLBuffer> g_unorm;", 'id<MTLBuffer> g_quadIndices;\n')
+    files.edit(draw, "        float unorm[256];",
+                """        // One shared index buffer with GX's original quad diagonal and order.
         std::vector<uint16_t> quad(16384 * 6);
         gx::TriangleIndices<uint16_t>(0x80, 65536, 0, quad.data());
         g_quadIndices = [device newBufferWithBytes:quad.data() length:quad.size()*sizeof(uint16_t)
                                           options:MTLResourceStorageModeShared];
         float unorm[256];""")
-    edit(draw, 'constexpr uint32_t kVariantLit = 2;',
-         'constexpr uint32_t kVariantLit = 2;\nconstexpr uint32_t kVariantParticles = 3;')
-    edit(draw, 'variant == kVariantLit ? @"mesh_vertex_lit" : @"mesh_vertex"',
-         '''variant == kVariantParticles ? @"fe_particle" :
-                    variant == kVariantLit ? @"mesh_vertex_lit" : @"mesh_vertex"''')
-    edit(draw, '#include "BodyRenderer.hpp"',
-         '#include "ParticleDraw.hpp"\n#include "BodyRenderer.hpp"')
-    edit(mesh + "mesh_shader.cpp", ')msl";', read("ParticleShader") + '\n)msl";')
+    files.after(draw, 'constexpr uint32_t kVariantLit = 2;', '\nconstexpr uint32_t kVariantParticles = 3;')
+    files.before(draw, 'variant == kVariantLit ? @"mesh_vertex_lit" : @"mesh_vertex"',
+                  'variant == kVariantParticles ? @"fe_particle" :\n                    ')
+    files.before(draw, '#include "BodyRenderer.hpp"', '#include "ParticleDraw.hpp"\n')
+    files.edit(mesh + "mesh_shader.cpp", ')msl";', (APPLE / "ParticleShader.hpp").read_text() + '\n)msl";')
 
     # FRONTLINE_PARTICLES=direct remains the original path for paired runs.
-    edit(gx + "gx_efb.h", "bool EfbNativeVerify();",
-         """bool EfbNativeVerify();
+    files.edit(gx + "gx_efb.h", "bool EfbNativeVerify();", """bool EfbNativeVerify();
 bool CanDrawParticles();
 void CountParticleDraw(uint32_t count, bool compare);""")
-    edit(gx + "gx_metal.mm", "bool EfbNativeVerify() { return g_nativeVerify; }",
-         r"""bool EfbNativeVerify() { return g_nativeVerify; }
+    files.edit(gx + "gx_metal.mm", "bool EfbNativeVerify() { return g_nativeVerify; }",
+                r"""bool EfbNativeVerify() { return g_nativeVerify; }
 
 bool CanDrawParticles() {
     return g_particles && !g_hfr && !g_verify && !g_uber && !g_particleBatching &&

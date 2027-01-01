@@ -12,16 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 ICON_SHA256 = "814c9be424c909c0ab66305bb8141b4f15caec0cd192fd0b06ac19fbfed31b20"
 SOURCE = re.compile(
     r"README\.md|AGENTS\.md|LICENSE|\.gitignore|docs/[\w-]+\.md|"
-    r"scripts/[\w-]+\.(?:py|sh)|tests/test_[\w-]+\.(?:swift|py)|"
+    r"pyproject\.toml|tests/native\.py|scripts/[\w-]+\.(?:py|sh)|tests/test_[\w-]+\.(?:swift|py)|"
     r"apple/[\w-]+\.(?:swift|hpp)"
 )
 
 
-def git(*args):
+def git(*args: str) -> bytes:
     return subprocess.check_output(["git", *args], cwd=ROOT)
 
 
-def audit(name, mode, data):
+def audit(name: str, mode: str, data: bytes) -> None:
     if name == "apple/Frontline.icns":
         if mode != "100644" or hashlib.sha256(data).hexdigest() != ICON_SHA256:
             raise ValueError(f"Unapproved app icon: {name}")
@@ -35,7 +35,7 @@ def audit(name, mode, data):
         raise ValueError(f"Personal paths or LFS pointer: {name}")
 
 
-def main():
+def main() -> None:
     entries = git("ls-files", "-s", "-z").split(b"\0")
     count = 0
     for entry in filter(None, entries):

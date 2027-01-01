@@ -1,10 +1,11 @@
 """Synthetic lifecycle, camera and frame-selection checks without disc data."""
 
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from native import check_cpp
 
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "scripts"))
@@ -212,32 +213,10 @@ int main() {
 
 
 class BodyTests(unittest.TestCase):
-    def test_cache_camera_and_game_interface(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / "bodies"
-            subprocess.run(
-                [
-                    "c++",
-                    "-std=c++17",
-                    "-O2",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-I",
-                    PROJECT / "apple",
-                    "-x",
-                    "c++",
-                    "-",
-                    "-o",
-                    exe,
-                ],
-                input=CPP,
-                text=True,
-                check=True,
-            )
-            subprocess.run([exe], check=True)
+    def test_cache_camera_and_game_interface(self) -> None:
+        check_cpp(CPP, "-O2")
 
-    def test_gameplay_comparison_requires_matching_state_and_order(self):
+    def test_gameplay_comparison_requires_matching_state_and_order(self) -> None:
         trace = "[state] tick 1 100\n[state] hit 2 1\n[state] tick 2 90\n"
         self.assertEqual(compare_gameplay(trace, trace, 2)["identical_events"], 1)
         for bad in [
@@ -248,7 +227,7 @@ class BodyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare_gameplay(trace, bad, 2)
 
-    def test_stress_requires_real_draws(self):
+    def test_stress_requires_real_draws(self) -> None:
         trace = """[body] active=1 crowd=16
 [check] classic=1 scale=3 aa=1 frame=2160x1344 visible=100 playing=1
 [state] hit 1 1
@@ -261,7 +240,7 @@ class BodyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_run(trace.replace(bad, bad.split("=")[0] + "=0"), "16", 3)
 
-    def test_sweep_clock_and_coverage(self):
+    def test_sweep_clock_and_coverage(self) -> None:
         lines = []
         counts = [0, 1, 8, 16, 16, 8, 1, 0]
         last = 0
@@ -291,7 +270,7 @@ class BodyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "coverage"):
             sweep(trace.replace("count=16 ", "count=8 "))
 
-    def test_closeup_rejects_missing_body_or_changes_to_hud(self):
+    def test_closeup_rejects_missing_body_or_changes_to_hud(self) -> None:
         trace = "[state] tick 3650 xyz\n[headless] 91 s: retrace 5755"
         with tempfile.TemporaryDirectory() as temp:
             a, b = Path(temp) / "off", Path(temp) / "on"

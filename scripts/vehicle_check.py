@@ -4,9 +4,8 @@ import tempfile
 from pathlib import Path
 
 import state_check
-from game_probe import build
-from overlay import replace_once
-from smoke import DISC, ROOT
+from game_probe import DISC, ROOT, build
+from sources import replace_once
 from verify import verify
 
 # The grid is relative to the car's own box. The target is just beyond
@@ -68,7 +67,7 @@ static void checkVehicle(CScene& scene) {
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name != "scene":
         return state_check.instrument(name, source)
     anchor = "void CScene::Update(float dt) {"
@@ -78,7 +77,7 @@ def instrument(name, source):
     )
 
 
-def main():
+def main() -> None:
     verify(DISC)
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         out = Path(temp)

@@ -1,21 +1,17 @@
 """Compare GPU particles to GX within the same frame while the camera turns."""
 
 import argparse
-import os
-import subprocess
-import tempfile
 
 from benchmark import COMPARE
-from game_probe import build
+from game_probe import DISC, ROOT, build, run_probe
 from mission_check import instrument as mission
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "particle-check"
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "Moh2":
         return replace_once(mission(name, source), "MathFunSRandom(OSGetTick());", "MathFunSRandom(12345);")
     if name == "scene":
@@ -37,7 +33,7 @@ def instrument(name, source):
     )
 
 
-def validate(trace, scale, samples):
+def validate(trace: str, scale: int, samples: int) -> int:
     markers = (
         "[check] opened 6_2",
         "[particles] turned 300 emitters",
@@ -51,7 +47,7 @@ def validate(trace, scale, samples):
     return int(totals[-1][0])
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scale", type=int, choices=(1, 2, 3, 4), default=3)
     parser.add_argument("--msaa", action="store_true")
@@ -61,21 +57,14 @@ def main():
     module = build(OUT, ("Moh2", "scene", "particlesystem"), instrument)
     samples = 4 if args.msaa else 1
     path = OUT / f"omaha-{args.scale}x-{samples}aa.log"
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))}
-    with tempfile.TemporaryDirectory(dir=OUT) as card, path.open("w") as log:
-        env.update(
-            FRONTLINE_CARD_A=card, FRONTLINE_GAME_IMAGE=str(module), FRONTLINE_MODE="classic",
-            FRONTLINE_RESOLUTION=str(480 * args.scale), FRONTLINE_MSAA=str(samples),
-            FRONTLINE_WIDESCREEN="16:10", FRONTLINE_RENDERER="modern", FRONTLINE_PERF="1",
-            # Identical meshes in the two pictures. Only the particle pass can differ.
-            FRONTLINE_NATIVE_BINS="none", FRONTLINE_NATIVE_VERIFY="1",
-            FE_SMOKE="1", FE_MISSION="1", FE_PREVIEW="1", FE_ANISOTROPY="16",
-        )
-        subprocess.run(
-            [RUNNER, DISC, "36", "-", "7:@FORWARD+1,10:@FIRE+0.25,23:@FORWARD+2,26:@FIRE+0.25"],
-            stdout=log, stderr=subprocess.STDOUT, env=env, check=True, timeout=100,
-        )
-    copies = validate(path.read_text(errors="replace"), args.scale, samples)
+    # Identical meshes in the two pictures. Only the particle pass can differ.
+    trace = run_probe(module, path, 36, timeout=100,
+                      inputs="7:@FORWARD+1,10:@FIRE+0.25,23:@FORWARD+2,26:@FIRE+0.25",
+                      options=dict(
+                          FRONTLINE_RESOLUTION=480 * args.scale, FRONTLINE_MSAA=samples,
+                          FRONTLINE_WIDESCREEN="16:10", FRONTLINE_PERF=1, FRONTLINE_NATIVE_BINS="none",
+                          FRONTLINE_NATIVE_VERIFY=1, FE_MISSION=1, FE_PREVIEW=1, FE_ANISOTROPY=16))
+    copies = validate(trace, args.scale, samples)
     print(f"{copies} matching copies at {args.scale}× with {samples} sample(s)")
 
 

@@ -6,18 +6,58 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from native import check_cpp
+
 ROOT = Path(__file__).resolve().parents[1]
 # Imports below use the same top-level modules as the command-line scripts.
 sys.path.insert(0, str(ROOT / "scripts"))
+import game_probe
 from check_tree import audit
-from overlay import replace_once, restore_source
+from overlay import restore_source
 from smoke import validate
+from sources import Sources, replace_once
 from stage import stage
 from verify import verify
 
 
 class ProjectTests(unittest.TestCase):
-    def test_removing_a_probe_triggers_one_rebuild(self):
+    def test_overlay_reads_do_not_add_files_and_edits_compose(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch("sources.BASE", Path(tmp)):
+            source = Path(tmp) / "file"
+            source.write_text("original")
+            files = Sources()
+            self.assertEqual(files["file"], "original")
+            self.assertEqual(files, {})
+            files.before("file", "original", "a ")
+            files.after("file", "a original", " b")
+            self.assertEqual(files, {"file": "a original b"})
+            self.assertEqual(source.read_text(), "original")
+
+    def test_probe_isolates_settings_and_rejects_card_writes(self) -> None:
+        inherited = {"FE_FAKE": "1", "PROBE_MAP": "bad", "FRONTLINE_CARD_A": "bad"}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, inherited):
+            script, log = Path(tmp) / "game.py", Path(tmp) / "log"
+            script.write_text("""from os import environ as env
+from pathlib import Path
+assert not {"FE_FAKE", "PROBE_MAP", "FE_OFF"}.intersection(env)
+assert env["FE_SMOKE"] == "1" and env["FE_LEVEL"] == "0"
+card = Path(env["FRONTLINE_CARD_A"])
+assert card.parent == Path(__file__).parent
+print(card)
+if "FE_WRITE" in env:
+    (card / "save").write_bytes(b"unexpected")
+""")
+            options = {"FE_LEVEL": 0, "FE_OFF": None}
+            with patch.object(game_probe, "DISC", script):
+                def run() -> str:
+                    return game_probe.run_probe(None, log, 1, timeout=5, runner=Path(sys.executable), options=options)
+
+                self.assertFalse(Path(run().strip()).exists())
+                options["FE_WRITE"] = 1
+                with self.assertRaisesRegex(ValueError, "Unexpected memory card write"):
+                    run()
+
+    def test_removing_a_probe_triggers_one_rebuild(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "pinned.cpp"
             dest = Path(directory) / "build/input.cpp"
@@ -33,7 +73,7 @@ class ProjectTests(unittest.TestCase):
             restore_source(source, dest)
             self.assertEqual(dest.stat().st_mtime_ns, updated)
 
-    def test_staging_is_stable_and_rejects_damaged_copies(self):
+    def test_staging_is_stable_and_rejects_damaged_copies(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch("stage.verify"):
             root = Path(tmp)
             source = root / "input"
@@ -54,7 +94,7 @@ class ProjectTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symlink"):
                 stage(source, library)
 
-    def test_picture_and_frame_sampling(self):
+    def test_picture_and_frame_sampling(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / "picture"
             subprocess.run(
@@ -71,10 +111,8 @@ class ProjectTests(unittest.TestCase):
             for flags in ([], ["--classic"]):
                 subprocess.run([exe, *flags, "-memoryCard", directory], check=True)
 
-    def test_mouse_multipliers(self):
-        with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / "mouse"
-            code = """
+    def test_mouse_multipliers(self) -> None:
+        code = """
 #include "apple/Look.hpp"
 #include <cassert>
 int main() {
@@ -94,16 +132,9 @@ int main() {
     assert(gain.scale(true, true, false) == 1);
 }
 """
-            subprocess.run(
-                ["c++", "-std=c++17", "-x", "c++", "-", "-o", exe],
-                input=code,
-                text=True,
-                cwd=ROOT,
-                check=True,
-            )
-            subprocess.run([exe], check=True)
+        check_cpp(code)
 
-    def test_no_binary_or_private_files(self):
+    def test_no_binary_or_private_files(self) -> None:
         for path, mode, data in [
             (".build/disc", "100644", b"data"),
             ("apple/File.swift", "120000", b"symlink"),
@@ -116,7 +147,7 @@ int main() {
                 audit(path, mode, data)
         audit("apple/Main.swift", "100644", b"import Foundation")
 
-    def test_only_packaged_frontline_icon_is_accepted(self):
+    def test_only_packaged_frontline_icon_is_accepted(self) -> None:
         path = "apple/Frontline.icns"
         data = (ROOT / path).read_bytes()
         self.assertEqual(data[:4], b"icns")
@@ -126,7 +157,7 @@ int main() {
             with self.assertRaises(ValueError):
                 audit(path, mode, payload)
 
-    def test_disc_identity_and_executables(self):
+    def test_disc_identity_and_executables(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             disc = Path(directory)
             (disc / "sys").mkdir()
@@ -139,13 +170,13 @@ int main() {
             with self.assertRaisesRegex(ValueError, "Unexpected executable"):
                 verify(disc)
 
-    def test_source_drift_is_rejected(self):
+    def test_source_drift_is_rejected(self) -> None:
         self.assertEqual(replace_once("a,b,c", "b", "d"), "a,d,c")
         for text in ("a,c", "b,b"):
             with self.assertRaises(ValueError):
                 replace_once(text, "b", "d")
 
-    def test_smoke_requires_real_progress_and_correct_settings(self):
+    def test_smoke_requires_real_progress_and_correct_settings(self) -> None:
         good = """[check] opened 6_1
 [check] Metal samples=1
 [check] classic=1 scale=3 aa=1 frame=1920x1344 visible=100 playing=1

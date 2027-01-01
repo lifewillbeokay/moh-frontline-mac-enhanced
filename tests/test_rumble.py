@@ -1,9 +1,11 @@
 """Test game-to-display delivery and controller playback without a device."""
 
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
+
+from native import check_cpp
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,17 +50,10 @@ int main() {
 
 
 class RumbleTests(unittest.TestCase):
-    def test_motor_transitions_and_strength(self):
-        with tempfile.TemporaryDirectory() as folder:
-            exe = Path(folder) / "signal"
-            subprocess.run(
-                ["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", ROOT / "apple",
-                 "-x", "c++", "-", "-o", exe],
-                input=SIGNAL, text=True, check=True,
-            )
-            subprocess.run([exe], check=True)
+    def test_motor_transitions_and_strength(self) -> None:
+        check_cpp(SIGNAL)
 
-    def test_playback_with_synthetic_motor(self):
+    def test_playback_with_synthetic_motor(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             exe = Path(folder) / "playback"
             subprocess.run(

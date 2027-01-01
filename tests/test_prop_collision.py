@@ -1,11 +1,10 @@
 """Exercise the prop collision filter with synthetic GX geometry and contacts."""
 
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from native import check_cpp
 
 CHECK = r"""
 #include "PropCollision.hpp"
@@ -200,16 +199,10 @@ int main() {
 
 
 class PropCollisionTests(unittest.TestCase):
-    def test_player_projectile_filter(self):
+    def test_player_projectile_filter(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "game").mkdir()
             for header in ("SClsnContact", "projectilebullet", "staticmesh"):
                 (root / "game" / f"{header}.h").touch()
-            exe = root / "prop_collision"
-            subprocess.run(
-                ["c++", "-std=c++17", "-I", ROOT / "apple", "-I", root,
-                 "-x", "c++", "-", "-o", exe],
-                input=CHECK, text=True, check=True,
-            )
-            subprocess.run([exe], check=True, cwd=root)
+            check_cpp(CHECK, "-I", root)

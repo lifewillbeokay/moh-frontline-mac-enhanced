@@ -1,28 +1,23 @@
 """Add Enhanced companion and patrol recovery to the private game overlay."""
 
-from interaction import GAME
+from sources import GAME, Sources
 
 
-def integrate_companions(edit, files, root):
-    for name in ("Companion.hpp", "CompanionScene.hpp", "Patrol.hpp", "PatrolScene.hpp"):
-        files[GAME + name] = (root / "apple" / name).read_text()
+def integrate_companions(files: Sources) -> None:
+    files.install(GAME, "Companion.hpp", "CompanionScene.hpp", "Patrol.hpp", "PatrolScene.hpp")
     scene = GAME + "scene.cpp"
-    anchor = "void CScene::Update(float dt) {"
-    edit(scene, anchor, '#include "CompanionScene.hpp"\n#include "PatrolScene.hpp"\n' + anchor)
-    anchor = "        node->BeginUpdate(dt);\n    }"
-    edit(scene, anchor, anchor + "\n    companion::update(*this, dt);")
-    anchor = "void CScene::Reset() {"
-    edit(scene, anchor, anchor + "\n    companion::reset();\n    patrol::stalls = {};")
-    anchor = "        FEBodyUnlink(anim);"
-    edit(scene, anchor, anchor + "\n        if (anim == companion::tracked) companion::reset();")
+    files.before(scene, "void CScene::Update(float dt) {",
+                  '#include "CompanionScene.hpp"\n#include "PatrolScene.hpp"\n')
+    files.after(scene, "        node->BeginUpdate(dt);\n    }", "\n    companion::update(*this, dt);")
+    files.after(scene, "void CScene::Reset() {", "\n    companion::reset();\n    patrol::stalls = {};")
+    files.after(scene, "        FEBodyUnlink(anim);",
+                 "\n        if (anim == companion::tracked) companion::reset();")
     spline = GAME + "AISplinePath.cpp"
-    anchor = '#include "game/AISplinePath.h"'
-    edit(spline, anchor, anchor + """
+    files.after(spline, '#include "game/AISplinePath.h"', """
 namespace patrol {
 bool join(CAISplinePathTraversal&, CAIFilterObject&);
 }""")
-    anchor = "        advance = CloseEnough(this, pos);"
-    edit(spline, anchor, anchor + """
+    files.after(spline, "        advance = CloseEnough(this, pos);", """
         if (!advance && m_state == SPLINE_ASTAR && m_segmentIndex == 0 && filter) {
             advance = patrol::join(*this, *filter);
         }""")

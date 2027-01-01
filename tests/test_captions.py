@@ -9,21 +9,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import caption_pack
-from caption_bank import Cue, OUT, catalog
+from caption_bank import OUT, Cue, catalog
 from captions import compile_table, pages, prepare
 
 
-def recording():
+def recording() -> Cue:
     return Cue("6_2", "synthetic", 9, False, ("",) * 5, 16000, 64000, 10, b"", b"x")
 
 
-def approve(directory, cue, text):
+def approve(directory: Path, cue: Cue, text: object) -> None:
     path = directory / (cue.digest + ".json")
     path.write_text(json.dumps(dict(id=cue.digest, approved=text)))
 
 
 class Captions(unittest.TestCase):
-    def test_wrap_and_time_bounds(self):
+    def test_wrap_and_time_bounds(self) -> None:
         text = "A few short test words to spread across two lines."
         lines = list(pages([[0, text], [2, "More words."]], 3))
         self.assertEqual(len(lines[0][1]), 2)
@@ -33,7 +33,7 @@ class Captions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(pages(bad, 3))
 
-    def test_only_reviewed_gaps_and_unambiguous_keys(self):
+    def test_only_reviewed_gaps_and_unambiguous_keys(self) -> None:
         cue = recording()
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)
@@ -53,12 +53,13 @@ class Captions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compile_table([cue, other], path)
 
-    def test_preview_requires_opt_in_and_review_wins(self):
+    def test_preview_requires_opt_in_and_review_wins(self) -> None:
         cue = recording()
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             words = [[i * 0.1, "word"] for i in range(30)]
-            reading = dict(words=words, text="word " * len(words))
+            text = "word " * len(words)
+            reading = dict(words=words, text=text)
             path = root / (cue.digest + ".json")
             path.write_text(json.dumps(dict(id=cue.digest, passes=[reading], approved=[])))
             self.assertEqual(prepare(cue, root), ("missing", []))
@@ -67,11 +68,11 @@ class Captions(unittest.TestCase):
             self.assertEqual(status, "draft")
             self.assertGreater(len(wrapped), 1)
             self.assertEqual(" ".join(row for _, rows in wrapped for row in rows),
-                             reading["text"].strip())
+                             text.strip())
             approve(root, cue, [[0, "Reviewed."]])
             self.assertEqual(prepare(cue, root), ("reviewed", [(0, ["Reviewed."])]))
 
-    def test_campaign_recordings_when_prepared(self):
+    def test_campaign_recordings_when_prepared(self) -> None:
         folder = OUT / "draft"
         if not (folder.is_dir() or caption_pack.CACHE.exists()) or not (OUT.parent / "local/disc").is_dir():
             self.skipTest("No private caption set")
@@ -110,7 +111,7 @@ int main() {
 }
 """)
 
-    def test_native_caption_lifetime(self):
+    def test_native_caption_lifetime(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             cue = recording()
@@ -139,7 +140,7 @@ int main() {
 }
 """)
 
-    def native(self, header, exercise):
+    def native(self, header: str, exercise: str) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "game").mkdir()

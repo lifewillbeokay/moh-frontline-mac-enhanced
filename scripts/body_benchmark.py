@@ -5,22 +5,21 @@ Use --fixed only to compare gameplay at equal update numbers. Performance
 measurements must use the normal clock.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
-import os
 import re
-import shlex
-import subprocess
-import tempfile
 from pathlib import Path
+from typing import TypedDict
 
-from benchmark import measure, percentile
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER, campaign_inputs, validate_filter
+from benchmark import Window, measure, percentile
+from game_probe import DISC, ROOT, build, run_probe
+from smoke import campaign_inputs, validate_filter
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "body-tests"
-MAC = ROOT / "mac"
 STATE = re.compile(r"^\[state\] (.+)$", re.MULTILINE)
 COUNTS = re.compile(
     r"\[body\] frames=(\d+) reserved=(\d+) retained=(\d+) draws=(\d+) count=(\d+) peak=(\d+)"
@@ -137,12 +136,12 @@ CLOSEUP = r"""
 """
 
 
-def instrument(name, source, fixed, closeup=False):
-    def edit(anchor, replacement):
+def instrument(name: str, source: str, fixed: bool, closeup: bool = False) -> str:
+    def edit(anchor: str, replacement: str) -> None:
         nonlocal source
         source = replace_once(source, anchor, replacement)
 
-    def after(anchor, extra):
+    def after(anchor: str, extra: str) -> None:
         edit(anchor, anchor + "\n" + extra)
 
     if name == "Moh2":
@@ -205,39 +204,15 @@ def instrument(name, source, fixed, closeup=False):
     return source
 
 
-def build_probe(fixed, closeup=False):
-    commands = subprocess.check_output(
-        ["ninja", "-C", MAC, "-t", "commands", "game/FrontlineGame.so"], text=True
-    ).splitlines()
-    link = shlex.split(commands[-1].split(" && ")[1])
+def build_probe(fixed: bool, closeup: bool = False) -> Path:
     suffix = "closeup" if closeup else ("fixed" if fixed else "live")
-    module = OUT / (suffix + ".so")
-    link[link.index("-o") + 1] = str(module)
     names = ["Soldier_object", "objcreate", "Moh2", "input" if fixed else "renderlist"]
-    for name in names:
-        cmd = shlex.split(
-            next(c for c in commands if c.endswith("/src/game/" + name + ".cpp"))
-        )
-        original = Path(cmd[-1])
-        probe = OUT / (name + "-" + suffix + ".cpp")
-        probe.write_text(instrument(name, original.read_text(), fixed, closeup))
-        obj = str(probe) + ".o"
-        link[link.index(cmd[cmd.index("-o") + 1])] = obj
-        subprocess.run(
-            cmd[: cmd.index("-MD")] + ["-I", original.parent, "-o", obj, "-c", probe],
-            cwd=MAC,
-            check=True,
-        )
-    subprocess.run(link, cwd=MAC, check=True)
-    subprocess.run(["codesign", "-s", "-", "--force", module], check=True)
-    return module
+    return build(OUT, names, lambda name, text: instrument(name, text, fixed, closeup), stem=suffix)
 
 
-def run(module, fixed, mode, seconds, scale, dump, stationary=False, anisotropy=1):
+def run(module: Path, fixed: bool, mode: str, seconds: int, scale: int, dump: bool,
+        stationary: bool = False, anisotropy: int = 1) -> str:
     log = OUT / f"{module.stem}-{mode}-{scale}.log"
-    env = {
-        k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
-    }
     inputs = campaign_inputs()
     if stationary or mode == "sweep":
         # Keep the viewpoint still after the approach. A different stream
@@ -247,43 +222,19 @@ def run(module, fixed, mode, seconds, scale, dump, stationary=False, anisotropy=
         inputs = ",".join(f"{n}:A" for n in range(7, 34, 3))
     else:
         inputs += ",46:@FORWARD+3,53:@FORWARD+3,61:@FORWARD+3,64.5:@LOOKLEFT+1.57,66.4:@FORWARD+4"
-    with tempfile.TemporaryDirectory(dir=OUT) as card, log.open("w") as stream:
-        env.update(
-            FRONTLINE_GAME_IMAGE=str(module),
-            FRONTLINE_CARD_A=card,
-            FRONTLINE_MODE="classic",
-            FRONTLINE_RENDERER="modern",
-            FRONTLINE_HFR_RATE="60",
-            FRONTLINE_MSAA="1",
-            FRONTLINE_RESOLUTION=str(480 * scale),
-            FRONTLINE_WIDESCREEN="16:10",
-            FRONTLINE_OFFSCREEN_SIZE="2560x1600",
-            FRONTLINE_PERF="1",
-            FE_SMOKE="1",
-            FE_BENCHMARK="1",
-            FE_SECOND_STAGE="1",
-            FE_COVER="1",
-            FE_ANISOTROPY=str(anisotropy),
-            FE_BODIES=str(int(mode != "off")),
-        )
-        if mode == "sweep":
-            env["FE_TEST_CROWD"] = "-2"
-        if mode.isdigit():
-            env["FE_TEST_CROWD"] = mode
-        if dump:
-            log.with_suffix("").mkdir(exist_ok=True)
-        subprocess.run(
-            [RUNNER, DISC, str(seconds), log.with_suffix("") if dump else "-", inputs],
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            env=env,
-            timeout=seconds + 80,
-            check=True,
-        )
-    return log.read_text(errors="replace")
+    frames = log.with_suffix("") if dump else None
+    if frames:
+        frames.mkdir(exist_ok=True)
+    crowd = "-2" if mode == "sweep" else mode if mode.isdigit() else None
+    return run_probe(module, log, seconds, timeout=seconds + 80, inputs=inputs, frames=frames,
+                     options=dict(
+                         FRONTLINE_HFR_RATE=60, FRONTLINE_RESOLUTION=480 * scale,
+                         FRONTLINE_WIDESCREEN="16:10", FRONTLINE_OFFSCREEN_SIZE="2560x1600",
+                         FRONTLINE_PERF=1, FE_BENCHMARK=1, FE_SECOND_STAGE=1, FE_COVER=1,
+                         FE_ANISOTROPY=anisotropy, FE_BODIES=int(mode != "off"), FE_TEST_CROWD=crowd))
 
 
-def check_run(trace, mode, scale):
+def check_run(trace: str, mode: str, scale: int) -> None:
     expected = int(mode != "off")
     if f"[body] active={expected} " not in trace:
         raise ValueError("Missing feature gate")
@@ -306,8 +257,8 @@ def check_run(trace, mode, scale):
         raise ValueError("Crowd size mismatch")
 
 
-def compare_gameplay(off, on, ticks=3500):
-    def sequence(log):
+def compare_gameplay(off: str, on: str, ticks: int = 3500) -> dict[str, int]:
+    def sequence(log: str) -> list[str]:
         rows = [row for row in STATE.findall(log) if int(row.split()[1]) <= ticks]
         steps = [int(row.split()[1]) for row in rows if row.startswith("tick ")]
         if steps != list(range(1, ticks + 1)):
@@ -316,17 +267,17 @@ def compare_gameplay(off, on, ticks=3500):
 
     a, b = sequence(off), sequence(on)
     if a != b:
-        for x, y in zip(a, b):
+        for x, y in zip(a, b, strict=False):
             if x != y:
                 raise ValueError(f"Gameplay mismatch at {x!r} vs {y!r}")
         raise ValueError("Gameplay event counts differ")
     return {"identical_updates": ticks, "identical_events": len(a) - ticks}
 
 
-def check_closeup(off, on, off_dir, on_dir, scale):
+def check_closeup(off: str, on: str, off_dir: Path, on_dir: Path, scale: int) -> dict[str, str | int]:
     """Compare a stationary view after the first actor's factory release."""
 
-    def snapshot(trace, folder):
+    def snapshot(trace: str, folder: Path) -> tuple[str, bytes]:
         tick = 0
         for line in trace.splitlines():
             if line.startswith("[state] tick "):
@@ -348,10 +299,9 @@ def check_closeup(off, on, off_dir, on_dir, scale):
 
     before, a = snapshot(off, off_dir)
     after, b = snapshot(on, on_dir)
+    different = (n for n in range(0, len(a), 3) if a[n:n + 3] != b[n:n + 3])
     changed = 0
-    for n in range(0, len(a), 3):
-        if a[n : n + 3] == b[n : n + 3]:
-            continue
+    for n in different:
         y, x = divmod(n // 3, 720 * scale)
         if not (100 * scale <= x < 460 * scale and 130 * scale <= y < 436 * scale):
             raise ValueError(
@@ -363,12 +313,24 @@ def check_closeup(off, on, off_dir, on_dir, scale):
     return {"before": before, "after": after, "changed_pixels": changed}
 
 
-def sweep(trace):
-    windows = []
+class BodyWindow(Window):
+    bodies: int
+    submit_median_ms: float
+    submit_p99_ms: float
+
+
+class Sweep(TypedDict):
+    full_run: Window
+    sixteen_bodies: Window
+    windows: list[BodyWindow]
+
+
+def sweep(trace: str) -> Sweep:
+    windows: list[BodyWindow] = []
     samples = []
     costs = []
     steps = []
-    now = 0
+    now = 0.0
     for line in trace.splitlines():
         if line.startswith(("[show] ", "[step] ")):
             now = int(line.split()[1]) / 1e6
@@ -405,7 +367,7 @@ def sweep(trace):
     }
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--fixed", action="store_true")
     p.add_argument(

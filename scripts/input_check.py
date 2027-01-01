@@ -1,15 +1,11 @@
 """Compare render-facing mouse response and authoritative state on a private disc."""
 
 import argparse
-import os
-import subprocess
-import tempfile
 from pathlib import Path
 
 import body_benchmark as body
-from game_probe import build, skip_intro
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, RUNNER, build, run_probe, skip_intro
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "mouse-check"
@@ -81,7 +77,7 @@ static void TestDraw() {
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "Moh2":
         source = body.instrument(name, source, True)
         source = skip_intro(source)
@@ -133,53 +129,20 @@ def instrument(name, source):
     )
 
 
-def run(module, mode, runner=RUNNER):
+def run(module: Path, mode: str, runner: Path = RUNNER) -> str:
     log = OUT / (mode + ".log")
-    env = {
-        k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
-    }
-    if not mode.startswith("classic"):
-        env["FE_MISSION"] = "1"
-    if mode in ("on", "hold"):
-        env["FE_PREVIEW"] = "1"
-    if mode == "hold":
-        env["FE_HOLD"] = "1"
-    with tempfile.TemporaryDirectory(dir=OUT) as card, log.open("w") as stream:
-        env.update(
-            FRONTLINE_GAME_IMAGE=str(module),
-            FRONTLINE_CARD_A=card,
-            FRONTLINE_MODE="classic",
-            FRONTLINE_RENDERER="modern",
-            FRONTLINE_HFR_RATE="60",
-            FRONTLINE_RESOLUTION="480",
-            FRONTLINE_MSAA="1",
-            FRONTLINE_WIDESCREEN="16:10",
-            FE_SMOKE="1",
-            FE_SECOND_STAGE="1",
-            FE_BENCHMARK="1",
-            FE_COVER="1",
-            FE_BODIES="1",
-        )
-        if mode.startswith("classic"):
-            env.update(
-                FRONTLINE_RENDERER="gx",
-                FRONTLINE_WIDESCREEN="4:3",
-                FE_COVER="0",
-                FE_BODIES="0",
-            )
-        buttons = ",".join(f"{n}:A" for n in range(3, 23, 3))
-        subprocess.run(
-            [runner, DISC, "56", "-", buttons],
-            env=env,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            check=True,
-            timeout=85,
-        )
-    return log.read_text(errors="replace")
+    classic = mode.startswith("classic")
+    return run_probe(module, log, 56, runner=runner, timeout=85,
+                     inputs=",".join(f"{n}:A" for n in range(3, 23, 3)),
+                     options=dict(
+                         FRONTLINE_RENDERER="gx" if classic else "modern", FRONTLINE_HFR_RATE=60,
+                         FRONTLINE_WIDESCREEN="4:3" if classic else "16:10", FE_SECOND_STAGE=1,
+                         FE_BENCHMARK=1, FE_MISSION=None if classic else 1, FE_COVER=int(not classic),
+                         FE_BODIES=int(not classic), FE_PREVIEW=1 if mode in ("on", "hold") else None,
+                         FE_HOLD=1 if mode == "hold" else None))
 
 
-def original(name, source):
+def original(name: str, source: str) -> str:
     # Older runtimes expose only the base eye. Use its direction unmodified.
     result = instrument(name, source)
     if name == "renderlist":
@@ -191,7 +154,7 @@ def original(name, source):
     return result
 
 
-def entries(log, label):
+def entries(log: str, label: str) -> list[list[str]]:
     prefix = "[" + label + "] "
     return [
         line[len(prefix) :].split()
@@ -200,7 +163,7 @@ def entries(log, label):
     ]
 
 
-def gameplay(log):
+def gameplay(log: str) -> tuple[list[list[str]], list[list[str]]]:
     states = entries(log, "state")[:1800]
     aims = entries(log, "aim")[:1800]
     ticks = [str(n) for n in range(1, 1801)]
@@ -213,7 +176,7 @@ def gameplay(log):
     return states, aims
 
 
-def latency(log, preview):
+def latency(log: str, preview: bool) -> list[float]:
     from math import dist
     from statistics import median
 
@@ -223,9 +186,9 @@ def latency(log, preview):
         int(t): (int(ns), int(turn), tuple(map(float, f)))
         for t, ns, turn, *f in entries(log, "world")
     }
-    groups = [[], [], []]
-    for t, ns, phase, dx, dy in entries(log, "mouse"):
-        t, ns, phase = int(t), int(ns), int(phase)
+    groups: list[list[float]] = [[], [], []]
+    for tick, timestamp, index, dx, dy in entries(log, "mouse"):
+        t, ns, phase = int(tick), int(timestamp), int(index)
         start = frames[t - 1][2]
         settled = frames[t + 3][2]
         if (settled[0] - start[0]) * float(dx) < 0.0003 or (
@@ -253,7 +216,7 @@ def latency(log, preview):
         raise ValueError("Missing input pulses")
     for label, times in zip(
         ("before sample", "after sample", "after latch", "pooled"),
-        [*groups, [value for group in groups for value in group]],
+        [*groups, [value for group in groups for value in group]], strict=True,
     ):
         print(
             f"  {label:16s} n={len(times)} median={median(times):.3f} ms p95={percentile(times, 95):.3f} ms"
@@ -261,7 +224,7 @@ def latency(log, preview):
     return [median(group) for group in groups]
 
 
-def validate(logs):
+def validate(logs: dict[str, str]) -> None:
     baseline = gameplay(logs["off"])
     for mode in ("previous", "on"):
         if mode in logs and gameplay(logs[mode]) != baseline:
@@ -278,14 +241,14 @@ def validate(logs):
         results[mode] = latency(log, mode in ("on", "hold"))
     for control in ("previous", "off"):
         if control in results and any(
-            a >= b for a, b in zip(results["on"], results[control])
+            a >= b for a, b in zip(results["on"], results[control], strict=True)
         ):
             raise ValueError(
                 "Preview should reduce median latency at every injection phase"
             )
 
 
-def compare_classic(before, after):
+def compare_classic(before: str, after: str) -> None:
     if any(
         "classic=1 scale=1 aa=1 frame=640x448" not in log for log in (before, after)
     ):
@@ -300,7 +263,7 @@ def compare_classic(before, after):
     print("Classic GX matched for 1800 updates without any preview turns")
 
 
-def main():
+def main() -> None:
     args = argparse.ArgumentParser()
     args.add_argument(
         "--before", type=Path, help="CMake build of the previous revision"

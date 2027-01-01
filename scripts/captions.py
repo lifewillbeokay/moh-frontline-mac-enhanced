@@ -1,16 +1,30 @@
 """Compile reviewed subtitle pages into the local game image."""
+
+from __future__ import annotations
+
 import argparse
 import json
 import math
 import textwrap
+from collections.abc import Iterable, Iterator, Mapping
+from pathlib import Path
+from typing import Literal, TypedDict
 
 import caption_pack
-from caption_bank import DISC, OUT, catalog
+from caption_bank import DISC, OUT, Cue, catalog
+from sources import GAME, Sources
 from verify import verify
-from interaction import GAME
+
+Page = tuple[float, list[str]]
+Status = Literal["reviewed", "draft", "missing"]
 
 
-def pages(approved, seconds):
+class Reading(TypedDict):
+    text: str
+    words: list[tuple[float, str]]
+
+
+def pages(approved: object, seconds: float) -> Iterator[Page]:
     if not isinstance(approved, list) or len(approved) > 24:
         raise ValueError("Expected a list of up to 24 subtitle pages")
     previous = -1
@@ -31,13 +45,14 @@ def pages(approved, seconds):
         previous = start
 
 
-def preview_pages(reading, seconds):
+def preview_pages(reading: Reading, seconds: float) -> list[Page]:
     """Optional unverified first pass. Split on speech beats, never mid-word."""
     try:
         return list(pages([[0, reading["text"]]], seconds))
     except ValueError:
         pass
-    result, start, words = [], 0, []
+    result, start = [], 0.0
+    words: list[str] = []
     for time, word in reading["words"]:
         if not word:
             continue
@@ -55,7 +70,7 @@ def preview_pages(reading, seconds):
         return []
 
 
-def prepare(cue, folder, pack=None):
+def prepare(cue: Cue, folder: Path, pack: Mapping[str, object] | None = None) -> tuple[Status, list[Page]]:
     digest = cue.digest
     path = folder / (digest + ".json")
     data = None
@@ -77,8 +92,12 @@ def prepare(cue, folder, pack=None):
         raise ValueError(f"{cue.key} in {path}: {error}") from error
 
 
-def compile_table(cues, folder, audit=None, *, pack=None):
-    entries, identities, content, recordings = {}, {}, [], {}
+def compile_table(cues: Iterable[Cue], folder: Path, audit: dict[str, Status] | None = None,
+                  *, pack: Mapping[str, object] | None = None) -> str:
+    entries: dict[tuple[int, int, int, int], tuple[int, int, int]] = {}
+    identities: dict[tuple[int, int, int, int], str] = {}
+    recordings: dict[str, tuple[int, int, Status]] = {}
+    content: list[str] = []
     for cue in cues:
         if cue.languages[0]:
             continue
@@ -110,52 +129,45 @@ def compile_table(cues, folder, audit=None, *, pack=None):
     return "\n".join(lines)
 
 
-def integrate_captions(edit, files, root):
+def integrate_captions(files: Sources) -> None:
     draft = OUT / "draft"
     cues = catalog() if draft.is_dir() or caption_pack.CACHE.exists() else ()
     pack = caption_pack.load(cues)
     files[GAME + "CaptionData.hpp"] = compile_table(cues, draft, pack=pack)
     if pack:
         print(f"English captions ready for {len(pack)} distinct recordings.")
-    files[GAME + "Captions.hpp"] = (root / "apple/Captions.hpp").read_text()
-    voice = (root / "apple/CaptionVoice.hpp").read_text()
-    files["FrontlineDecompiled/include/CaptionVoice.hpp"] = voice
+    files.install(GAME, "Captions.hpp")
+    files.install("FrontlineDecompiled/include/", "CaptionVoice.hpp")
 
     # Carry the identity only for the duration of the synchronous callback.
     patch = "FrontlineDecompiled/src/ea/snd/stagpat.c"
-    edit(patch, '#include "ea/snd/sndi.h"', '#include "ea/snd/sndi.h"\n#include "CaptionVoice.hpp"')
-    edit(patch, "            SNDBANKI_userdatacallback(&header, 1);",
-         """            captions::Playing playing(patchIndex, header.rate, header.samples, result);
-            SNDBANKI_userdatacallback(&header, 1);""")
-    edit(GAME + "sound.cpp", '#include "game/sound.h"',
-         '#include "game/sound.h"\n#include "CaptionVoice.hpp"')
-    anchor = "                const char* text = strings + multi.m_offsets[language];"
-    edit(GAME + "sound.cpp", anchor, anchor + """
+    files.after(patch, '#include "ea/snd/sndi.h"', '\n#include "CaptionVoice.hpp"')
+    files.before(patch, "            SNDBANKI_userdatacallback(&header, 1);",
+                  '            captions::Playing playing(patchIndex, header.rate, header.samples, result);\n')
+    files.after(GAME + "sound.cpp", '#include "game/sound.h"', '\n#include "CaptionVoice.hpp"')
+    files.after(GAME + "sound.cpp", "                const char* text = strings + multi.m_offsets[language];",
+                 """
                 if (language == 0 && !text[0] && (g_Shell.field_0x218 & SHELL_SUBTITLES)
                     && !g_bInMultiplayerMode && EnhancedMissionEnabled()) {
                     captions::start(10 * g_Shell.Get_currentMission() + g_Shell.Get_currentStage());
                 }""")
     popup = GAME + "pumhandler.cpp"
-    edit(popup, "CUserMessageTable umTable;", '#include "Captions.hpp"\nCUserMessageTable umTable;')
-    edit(popup, "    g_subtitle_queue.clear();", "    captions::clear();\n    g_subtitle_queue.clear();")
-    edit(popup, "void UpdateSubtitles(float dt) {", """void UpdateSubtitles(float dt) {
-    captions::update(dt);""")
-    edit(popup, "    if (m_show) {\n        // Behind the top messages",
-         """    bool added = m_show && captions::visible() && !g_bInMultiplayerMode &&
+    files.before(popup, "CUserMessageTable umTable;", '#include "Captions.hpp"\n')
+    files.before(popup, "    g_subtitle_queue.clear();", '    captions::clear();\n')
+    files.after(popup, "void UpdateSubtitles(float dt) {", '\n    captions::update(dt);')
+    files.edit(popup, "    if (m_show) {\n        // Behind the top messages",
+                """    bool added = m_show && captions::visible() && !g_bInMultiplayerMode &&
                  !CountShowing(m_messages[PUM_PLACE_SUBTITLE]);
     if (m_show) {
         // Behind the top messages""")
-    edit(popup, "if (CountShowing(m_messages[PUM_PLACE_SUBTITLE]) > 0 &&",
-         "if ((added || CountShowing(m_messages[PUM_PLACE_SUBTITLE]) > 0) &&")
-    edit(popup, "    // The newest top message", """    if (added) captions::draw(m_pSubtitleFont);
-    // The newest top message""")
-    edit(GAME + "Moh2.cpp", "        Gameloop_Restart();",
-         "        captions::clear();\n        Gameloop_Restart();")
-    edit(GAME + "Moh2.cpp", "static void RestartGame();",
-         '#include "CaptionVoice.hpp"\nstatic void RestartGame();')
+    files.edit(popup, "if (CountShowing(m_messages[PUM_PLACE_SUBTITLE]) > 0 &&",
+                "if ((added || CountShowing(m_messages[PUM_PLACE_SUBTITLE]) > 0) &&")
+    files.before(popup, "    // The newest top message", '    if (added) captions::draw(m_pSubtitleFont);\n')
+    files.before(GAME + "Moh2.cpp", "        Gameloop_Restart();", '        captions::clear();\n')
+    files.before(GAME + "Moh2.cpp", "static void RestartGame();", '#include "CaptionVoice.hpp"\n')
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--preview", action="store_true", help="include unverified draft text on rebuild")
@@ -173,7 +185,7 @@ def main():
         marker.touch()
     elif args.reviewed_only:
         marker.unlink(missing_ok=True)
-    audit = {}
+    audit: dict[str, Status] = {}
     compile_table(cues, folder, audit, pack=caption_pack.load(cues))
     if marker.exists():
         print("Preview enabled. Unreviewed text may be incorrect.")

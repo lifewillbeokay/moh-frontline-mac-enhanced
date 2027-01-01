@@ -1,11 +1,11 @@
 """Test presentation geometry, the replay validator and optional Apple runtime hooks."""
 
 import re
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
+
+from native import check_cpp
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / ".build/src/FrontlineDecompiled/src/game"
@@ -13,22 +13,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from smoke import validate
 
 
-def run_cpp(snippet):
-    with tempfile.TemporaryDirectory() as tmp:
-        binary = Path(tmp) / "framing"
-        subprocess.run(
-            ["c++", "-std=c++17", "-x", "c++", "-", "-o", binary],
-            input='#include "apple/Framing.hpp"\n#include <cassert>\n#include <cmath>\n'
-            + snippet,
-            text=True,
-            cwd=ROOT,
-            check=True,
-        )
-        subprocess.run([binary], check=True)
+def run_cpp(snippet: str) -> None:
+    check_cpp('#include "apple/Framing.hpp"\n#include <cassert>\n#include <cmath>\n' + snippet)
 
 
 class WidescreenTests(unittest.TestCase):
-    def test_window_fit_and_hud(self):
+    def test_window_fit_and_hud(self) -> None:
         run_cpp("""
 int main() {
     using namespace framing;
@@ -55,7 +45,7 @@ int main() {
 """)
 
     @unittest.skipUnless((GAME / "player.cpp").exists(), "requires local game build")
-    def test_runtime_projection_and_scope_mask(self):
+    def test_runtime_projection_and_scope_mask(self) -> None:
         # Compile the functions from the local build with a recording
         # sprite. This needs no game artwork, save or unlocked sniper rifle.
         player = (GAME / "player.cpp").read_text()
@@ -73,10 +63,9 @@ int main() {
         edge = re.search(
             r"static inline float EnhancedOverlayX\(.*?\n}", sprite, re.DOTALL
         )
-        self.assertIsNotNone(edge)
         self.assertIn("GXPosition3s16(EnhancedOverlayX(", sprite)
-        self.assertIsNotNone(mask)
-        self.assertIsNotNone(projection)
+        if edge is None or mask is None or projection is None:
+            self.fail("Missing camera, mask or overlay hook")
         run_cpp(
             """
 #define FRONTLINE_NATIVE
@@ -136,7 +125,7 @@ int main(){
 """
         )
 
-    def test_replay_rejects_wrong_placement_and_lost_projection(self):
+    def test_replay_rejects_wrong_placement_and_lost_projection(self) -> None:
         good = """[check] Metal samples=1
 [check] classic=1 scale=1 aa=1 frame=640x448 visible=20 playing=0
 [check] opened 6_1

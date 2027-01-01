@@ -1,10 +1,10 @@
 """Run the geometry and scope checks without disc data."""
 
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
+
+from native import check_cpp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -74,7 +74,7 @@ int main() {
 
 
 class CoverTests(unittest.TestCase):
-    def test_filter_requires_world_sampler(self):
+    def test_filter_requires_world_sampler(self) -> None:
         world = "[check] sampler bin=1 af=16 ready=1"
         validate_filter(world, 16)
         validate_filter("", 1)
@@ -90,7 +90,7 @@ class CoverTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_filter(world, 1)
 
-    def test_replay_requires_live_shots_and_control(self):
+    def test_replay_requires_live_shots_and_control(self) -> None:
         for enabled in (False, True):
             tag = int(enabled)
             x = "0.4400" if enabled else "1.0000"
@@ -113,26 +113,5 @@ class CoverTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         validate(log + "\n" + extra, False, 1)
 
-    def test_geometry_and_shooter_scope(self):
-        with tempfile.TemporaryDirectory() as folder:
-            exe = Path(folder) / "cover"
-            subprocess.run(
-                [
-                    "c++",
-                    "-std=c++17",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-I",
-                    ROOT / "apple",
-                    "-x",
-                    "c++",
-                    "-",
-                    "-o",
-                    exe,
-                ],
-                input=CHECK,
-                text=True,
-                check=True,
-            )
-            subprocess.run([exe], check=True)
+    def test_geometry_and_shooter_scope(self) -> None:
+        check_cpp(CHECK)

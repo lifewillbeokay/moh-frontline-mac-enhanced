@@ -1,24 +1,17 @@
 """Campaign pause, save handoff and live controller preferences."""
 
-from interaction import BRIDGE, GAME, MAC, SETTINGS
+from sources import BRIDGE, GAME, MAC, SETTINGS, Sources
 
 
-def integrate_mission(edit, files, root):
-    for name in ("MissionMenu", "MissionSave"):
-        files[GAME + name + ".hpp"] = (root / f"apple/{name}.hpp").read_text()
-    files["platform/src/Stick.hpp"] = (root / "apple/Stick.hpp").read_text()
-    declaration = "void EnhancedControls(bool preview, bool hold);"
-    edit(
-        BRIDGE,
-        declaration,
-        declaration
-        + """
+def integrate_mission(files: Sources) -> None:
+    files.install(GAME, "MissionMenu.hpp", "MissionSave.hpp")
+    files.install("platform/src/", "Stick.hpp")
+    files.after(BRIDGE, "void EnhancedControls(bool preview, bool hold);", """
 void EnhancedMission(bool enabled);
 int EnhancedStickGet(int index);
 void EnhancedStickSet(int index, int value);
 bool EnhancedStickChanged(void);
-bool EnhancedTakeSettings(void);""",
-    )
+bool EnhancedTakeSettings(void);""")
     files[SETTINGS] += """
 #include "Stick.hpp"
 static stick::Tuning padLook;
@@ -40,111 +33,68 @@ extern "C" void EnhancedStickLook(bool zoom, bool scope, float x, float y, float
 }
 """
     anchor = "int main(int argc, char** argv) {"
-    edit(
-        "apps/headless/main.cpp",
-        anchor,
-        'extern "C" void EnhancedMission(bool);\n'
+    files.edit("apps/headless/main.cpp", anchor, ('extern "C" void EnhancedMission(bool);\n'
         + anchor
         + """
-    if (std::getenv("FE_SMOKE") && std::getenv("FE_MISSION")) EnhancedMission(true);""",
-    )
-    anchor = "            if gamepads.isEmpty {"
-    edit(
-        "apps/shared/PadBindingsView.swift",
-        anchor,
-        "            if !Profile.classic { StickSection() }\n" + anchor,
-    )
-    anchor = "            let menu = GameMenu.shared"
-    edit(
-        MAC + "Renderer.swift",
-        anchor,
-        anchor + "\n            if !Profile.classic { menu.pollMission() }",
-    )
+    if (std::getenv("FE_SMOKE") && std::getenv("FE_MISSION")) EnhancedMission(true);"""))
+    files.before("apps/shared/PadBindingsView.swift", "            if gamepads.isEmpty {",
+                  "            if !Profile.classic { StickSection() }\n")
+    files.after(MAC + "Renderer.swift", "            let menu = GameMenu.shared",
+                 "\n            if !Profile.classic { menu.pollMission() }")
 
     player = GAME + "player.cpp"
-    anchor = 'extern "C" float EnhancedLookScale(bool, bool, bool);'
-    edit(
-        player,
-        anchor,
-        anchor
-        + """
+    files.after(player, 'extern "C" float EnhancedLookScale(bool, bool, bool);', """
 extern "C" bool EnhancedMissionEnabled();
-extern "C" void EnhancedStickLook(bool, bool, float, float, float*, float*);""",
-    )
-    anchor = "    const NativeInput& in = NativeFrameInput(player->m_controllerPort);"
-    edit(
-        player,
-        anchor,
-        """    if (EnhancedMissionEnabled() && !g_bInMultiplayerMode && !player->m_onMG && limit == 0.0f) {
+extern "C" void EnhancedStickLook(bool, bool, float, float, float*, float*);""")
+    files.before(player, "    const NativeInput& in = NativeFrameInput(player->m_controllerPort);",
+                  """    if (EnhancedMissionEnabled() && !g_bInMultiplayerMode && !player->m_onMG && limit == 0.0f) {
         const int vertical = player->m_zoomed && AltControls(player) ? INPUT_LOOK_ALT : INPUT_LOOK;
         EnhancedStickLook(player->m_zoomed, player->m_scopeView, InputValue(player, INPUT_TURN),
                           InputValue(player, vertical), &pitch, &yaw);
     }
-"""
-        + anchor,
-    )
-    integrate_pause(edit)
-    integrate_save(edit)
+""")
+    integrate_pause(files)
+    integrate_save(files)
 
 
-def integrate_pause(edit):
+def integrate_pause(files: Sources) -> None:
     pause = GAME + "Pause.cpp"
-    anchor = (
-        "// Paused: the menu, then the objectives (a checkbox and the text per row)."
-    )
-    edit(pause, anchor, '#include "MissionMenu.hpp"\n\n' + anchor)
-    anchor = "        m_studio.iSirenActivateScreen(0, 1);"
-    edit(pause, anchor, anchor + "\n        if (mission::enabled()) mission::reset();")
-    edit(
-        pause,
-        """        m_studio.iSirenDrawProcessFnc(frames);
+    files.before(pause, "// Paused: the menu, then the objectives (a checkbox and the text per row).",
+                  '#include "MissionMenu.hpp"\n\n')
+    files.after(pause, "        m_studio.iSirenActivateScreen(0, 1);",
+                 "\n        if (mission::enabled()) mission::reset();")
+    files.edit(pause, """        m_studio.iSirenDrawProcessFnc(frames);
         if (!field_0x94) {
-            int y = 100;""",
-        """        const bool custom = mission::enabled();
+            int y = 100;""", """        const bool custom = mission::enabled();
         mission::drawing = custom;
         m_studio.iSirenDrawProcessFnc(frames);
         mission::drawing = false;
         if (custom) mission::draw(m_pFont);
         if (custom ? mission::objectives() : !field_0x94) {
-            int y = custom ? mission::objectiveY() : 100;""",
-    )
-    anchor = "                    m_box[0].y = row + 1;"
-    edit(
-        pause,
-        anchor,
-        """                    const int step = custom ? mission::objectiveStep() : 24;
+            int y = custom ? mission::objectiveY() : 100;""")
+    files.before(pause, "                    m_box[0].y = row + 1;",
+                  """                    const int step = custom ? mission::objectiveStep() : 24;
                     if (custom) {
                         m_pFont->SetScale(1, step / 24.0f);
                         m_box[1].x = m_box[2].x = 28 + step;
                     }
-"""
-        + anchor,
-    )
+""")
     for corner in (2, 3):
-        edit(
+        files.edit(
             pause,
             f"m_box[{corner}].y = row + 0x18;",
             f"m_box[{corner}].y = row + step;",
         )
-    edit(pause, "row + 6, objective.m_text", "row + step / 4, objective.m_text")
-    edit(pause, "                    y += 0x18;", "                    y += step;")
-    anchor = "    } else if (field_0x88 >= 3 && field_0x88 < 6) {"
-    edit(
-        pause,
-        anchor,
-        "        if (custom && m_pFont) m_pFont->SetScale(1, 1);\n" + anchor,
-    )
-    anchor = "    pointer::process(m_ui);"
-    edit(
-        GAME + "IStudio.cpp",
-        anchor,
-        """    extern bool EnhancedPauseEvents(UISInfo_t*);
+    files.edit(pause, "row + 6, objective.m_text", "row + step / 4, objective.m_text")
+    files.edit(pause, "                    y += 0x18;", "                    y += step;")
+    files.before(pause, "    } else if (field_0x88 >= 3 && field_0x88 < 6) {",
+                  "        if (custom && m_pFont) m_pFont->SetScale(1, 1);\n")
+    files.before(GAME + "IStudio.cpp", "    pointer::process(m_ui);",
+                  """    extern bool EnhancedPauseEvents(UISInfo_t*);
     if (EnhancedPauseEvents(m_ui)) return;
-"""
-        + anchor,
-    )
+""")
     anchor = "    font->SetColor(CColor(mul[0] * (data->color[0] + add[0]), mul[1] * (data->color[1] + add[1]),"
-    edit(
+    files.edit(
         GAME + "TibText.cpp",
         anchor,
         """    extern bool EnhancedPauseLabel(CFont*, const char*);
@@ -156,62 +106,34 @@ def integrate_pause(edit):
         GameMessage(2, 0, 0, 0, NULL, &result);
         held &= ~NATIVE_ACTION_MENU_B;
         pressed &= ~(NATIVE_ACTION_PAUSE | NATIVE_ACTION_MENU_B);"""
-    edit(
-        GAME + "input.cpp",
-        anchor,
-        """        extern bool EnhancedPauseActive();
+    files.edit(GAME + "input.cpp", anchor, """        extern bool EnhancedPauseActive();
         if (EnhancedPauseActive()) {
             pressed |= NATIVE_ACTION_MENU_B;
         } else {
 """
         + "\n".join("    " + line for line in anchor.splitlines())
         + """
-        }""",
-    )
+        }""")
 
 
-def integrate_save(edit):
+def integrate_save(files: Sources) -> None:
     shell = GAME + "ShellMenu.cpp"
-    anchor = "bool CShellMenu::CheckIfThisIsTheLastLevelForTheMission()"
-    edit(shell, anchor, '#include "MissionSave.hpp"\n\n' + anchor)
+    files.before(shell, "bool CShellMenu::CheckIfThisIsTheLastLevelForTheMission()",
+                  '#include "MissionSave.hpp"\n\n')
     main = GAME + "Moh2.cpp"
-    anchor = "static void RestartGame() {"
-    edit(
-        main,
-        anchor,
-        """extern int EnhancedRestartReason(LoadElf*, int);
+    files.before(main, "static void RestartGame() {", """extern int EnhancedRestartReason(LoadElf*, int);
 extern bool EnhancedReadRestore();
 
-"""
-        + anchor,
-    )
-    edit(
-        main,
-        "    elf->m_reason = reason;",
-        "    elf->m_reason = EnhancedRestartReason(elf, reason);",
-    )
-    anchor = "    g_Shell.LoadData();"
-    edit(
-        main,
-        anchor,
-        anchor
-        + """
-    const bool restoring = EnhancedReadRestore();""",
-    )
-    anchor = "    g_uiGameState |= GAMESTATE_IN_SHELL;\n    for (;;) {"
-    edit(
-        main,
-        anchor,
-        """    g_uiGameState |= GAMESTATE_IN_SHELL;
+""")
+    files.edit(main, "    elf->m_reason = reason;", "    elf->m_reason = EnhancedRestartReason(elf, reason);")
+    files.after(main, "    g_Shell.LoadData();", """
+    const bool restoring = EnhancedReadRestore();""")
+    files.edit(main, "    g_uiGameState |= GAMESTATE_IN_SHELL;\n    for (;;) {",
+                """    g_uiGameState |= GAMESTATE_IN_SHELL;
     if (restoring) {
         g_Shell.ResetAudio();
         g_Shell.TurnShellOff();
     }
-    while (!restoring) {""",
-    )
-    anchor = "    if (EnhancedTestStageTwo() && !g_bInMultiplayerMode) {"
-    edit(
-        main,
-        anchor,
-        "    if (!restoring && EnhancedTestStageTwo() && !g_bInMultiplayerMode) {",
-    )
+    while (!restoring) {""")
+    files.edit(main, "    if (EnhancedTestStageTwo() && !g_bInMultiplayerMode) {",
+                "    if (!restoring && EnhancedTestStageTwo() && !g_bInMultiplayerMode) {")

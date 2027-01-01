@@ -5,11 +5,9 @@ import tempfile
 from pathlib import Path
 
 import state_check
-from game_probe import build
-from overlay import replace_once
-from smoke import DISC, ROOT
+from game_probe import DISC, ROOT, build
+from sources import replace_once
 from verify import verify
-
 
 # The disposable module supplies a virtual muzzle. Leave the actors, spread,
 # collision code and the game's own weapon event processing in place.
@@ -63,7 +61,7 @@ VOICE = r"""
 """
 
 
-def instrument(name, source):
+def instrument(name: str, source: str) -> str:
     if name == "weapon":
         anchor = "        int stop = 9;"
         return '#include <stdio.h>\nextern int testTick;\n' + replace_once(source, anchor, EVENT + anchor)
@@ -91,13 +89,13 @@ def instrument(name, source):
     return replace_once(source, "    TestPlayer();", "    TestPlayer();\n    TestGunfire();")
 
 
-def check(module, spatial):
+def check(module: Path, spatial: bool) -> tuple[list[str], list[str], list[str]]:
     trace = state_check.run(module, "1_4", 0, spatial=spatial, duration=18)
     suffix = "-spatial" if spatial else ""
     log = (state_check.OUT / f"1_4-0-1{suffix}.log").read_text(errors="replace")
     rounds = re.findall(r"^\[round\] (.*)$", log, re.M)
     voices = re.findall(r"^\[rifle\] (\d+) (\d+) (\d+) (\d+)$", log, re.M)
-    heights = {}
+    heights: dict[str, set[int]] = {}
     for handle, value in re.findall(r"^\[height\] (\d+) (-?\d+)$", log, re.M):
         heights.setdefault(handle, set()).add(int(value))
     expected = [0, 700, -700, 4500, -4500, 3000, -3000, 1500, 0, 0] if spatial else [0] * 10
@@ -107,15 +105,15 @@ def check(module, spatial):
         raise ValueError(f"Incomplete replay ({len(trace)} ticks, {len(rounds)} shots, {len(voices)} voices)")
     for index, row in enumerate(voices):
         tick, angle, placed, volume = map(int, row)
-        expected = spatial and index < 8
-        target = index * 8192 if expected else 0
+        positioned = spatial and index < 8
+        target = index * 8192 if positioned else 0
         error = (angle - target + 32768) % 65536 - 32768
-        if tick != 180 + index * 40 or placed != expected or abs(error) > 2 or not volume:
+        if tick != 180 + index * 40 or placed != positioned or abs(error) > 2 or not volume:
             raise ValueError(f"Unexpected voice at index {index}, spatial={spatial}, {row}")
     return trace[:600], rounds, [row[3] for row in voices]
 
 
-def main():
+def main() -> None:
     verify(DISC)
     with tempfile.TemporaryDirectory(dir=ROOT) as directory:
         state_check.OUT = Path(directory)

@@ -1,14 +1,12 @@
 """Exercise the campaign pause UI in a private game module and temporary card."""
 
-import os
-import subprocess
-import tempfile
+from __future__ import annotations
+
 import zlib
 from pathlib import Path
 
-from game_probe import build, skip_intro
-from overlay import replace_once
-from smoke import DISC, ROOT, RUNNER
+from game_probe import DISC, ROOT, build, run_probe, skip_intro
+from sources import replace_once
 from verify import verify
 
 OUT = ROOT / "mission-check"
@@ -106,8 +104,8 @@ TRACE = r"""
 """
 
 
-def instrument(name, source):
-    def after(anchor, extra):
+def instrument(name: str, source: str) -> str:
+    def after(anchor: str, extra: str) -> None:
         nonlocal source
         source = replace_once(source, anchor, anchor + extra)
 
@@ -140,7 +138,7 @@ def instrument(name, source):
     return source
 
 
-def gci(name, payload):
+def gci(name: bytes, payload: bytes | bytearray) -> bytearray:
     data = bytearray(64 + 2 * 8192)
     data[:6] = b"GMFE69"
     data[8 : 8 + len(name)] = name
@@ -149,7 +147,7 @@ def gci(name, payload):
     return data
 
 
-def setup(card, case):
+def setup(card: Path, case: str) -> None:
     if case == "missing":
         return
     # A minimal big-endian profile whose Continue destination is different
@@ -172,7 +170,7 @@ def setup(card, case):
         (card / "other.gci").write_bytes(gci(b"MOHFLx000", bytes(len(data))))
 
 
-def validate(log, case):
+def validate(log: str, case: str) -> None:
     expected = [
         "[test] level 0 6 2",
         "[menu] 0 0 sub=0",
@@ -219,45 +217,16 @@ def validate(log, case):
             raise ValueError(f"Missing {event} in {case}")
 
 
-def run(module, case):
-    env = {
-        k: v for k, v in os.environ.items() if not k.startswith(("FRONTLINE_", "FE_"))
-    }
-    log = OUT / (case + ".log")
-    with tempfile.TemporaryDirectory(dir=OUT) as folder, log.open("w") as stream:
-        card = Path(folder)
-        setup(card, case)
-
-        def snapshot():
-            return {f.name: f.read_bytes() for f in card.iterdir()}
-
-        before = snapshot()
-        env.update(
-            FRONTLINE_GAME_IMAGE=str(module),
-            FRONTLINE_CARD_A=folder,
-            FRONTLINE_MODE="classic",
-            FRONTLINE_RENDERER="modern",
-            FRONTLINE_MSAA="1",
-            FRONTLINE_WIDESCREEN="4:3" if case == "missing" else "16:10",
-            FRONTLINE_RESOLUTION="480",
-            FE_SMOKE="1",
-            FE_MISSION="1",
-        )
-        subprocess.run(
-            [RUNNER, DISC, "20", "-", ""],
-            env=env,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            check=True,
-            timeout=50,
-        )
-        if snapshot() != before:
-            raise ValueError("Pause changed the test card")
-    validate(log.read_text(errors="replace"), case)
+def run(module: Path, case: str) -> None:
+    text = run_probe(module, OUT / (case + ".log"), 20, timeout=50,
+                     prepare=lambda card: setup(card, case),
+                     options=dict(FE_MISSION=1,
+                                  FRONTLINE_WIDESCREEN="4:3" if case == "missing" else "16:10"))
+    validate(text, case)
     print(f"{case} passed, card unchanged", flush=True)
 
 
-def main():
+def main() -> None:
     verify(DISC)
     OUT.mkdir(exist_ok=True)
     module = build(OUT, ("input", "Moh2", "Pause"), instrument)

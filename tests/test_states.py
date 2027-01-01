@@ -1,8 +1,9 @@
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from native import check_cpp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -12,7 +13,7 @@ from state_check import validate
 
 
 class StateTests(unittest.TestCase):
-    def test_replay_requires_full_restored_window(self):
+    def test_replay_requires_full_restored_window(self) -> None:
         original = [f"[state] tick {i} player {i}" for i in range(1, 301)]
         log = "\n".join([
             "[test] level 0 1 1 difficulty 2",
@@ -37,7 +38,7 @@ class StateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(log, "1_1", 0)
 
-    def test_filled_slot_benchmark(self):
+    def test_filled_slot_benchmark(self) -> None:
         log = "[step] 36700000 2200 1\n" + "".join(
             f"[states] save {i} result=1 bytes=55 ms=10\n" for i in range(6)
         )
@@ -47,7 +48,7 @@ class StateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_slots(broken)
 
-    def test_menu_evidence(self):
+    def test_menu_evidence(self) -> None:
         lines = ["[test] retry"]
         for i in "0123452":
             lines.append(f"[states] save {i} result=1")
@@ -66,7 +67,7 @@ class StateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_menu(broken)
 
-    def test_game_boundary(self):
+    def test_game_boundary(self) -> None:
         # Run the exact game-side hook against fake host callbacks. No disc.
         harness = r"""
 #include <cassert>
@@ -166,13 +167,7 @@ int main() {
             root = Path(tmp)
             (root / "game").mkdir()
             (root / "game/bsbifunc.h").touch()
-            binary = root / "state"
-            subprocess.run(
-                ["c++", "-std=c++17", "-I", ROOT / "apple", "-I", root,
-                 "-x", "c++", "-", "-o", binary],
-                text=True, input=harness, check=True,
-            )
-            subprocess.run([binary], check=True)
+            check_cpp(harness, "-I", root)
 
 
 if __name__ == "__main__":

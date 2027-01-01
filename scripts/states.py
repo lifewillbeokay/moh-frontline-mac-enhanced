@@ -4,36 +4,27 @@ Reference: chocoguy/FrontlineRewritten@07f2da25 (notably os/rewind.cpp).
 Keep the boot image and the card path separate from the in-memory slots.
 """
 
-from interaction import BRIDGE, GAME
+from sources import BRIDGE, GAME, Sources
 
 
-def integrate_states(edit, files, root):
+def integrate_states(files: Sources) -> None:
     platform = "platform/src/"
     os = platform + "os/"
 
-    def install(where, name):
-        files[where + name] = (root / "apple" / name).read_text()
-
-    def extend(path, text):
-        if path not in files:
-            files[path] = (root / ".build/upstream" / path).read_text()
+    def extend(path: str, text: str) -> None:
         files[path] += "\n" + text
 
-    for name in ("StateHost.hpp", "StateParts.hpp"):
-        install(os, name)
-    install(platform + "mesh/", "StateBodies.hpp")
-    install(GAME, "StatePoint.hpp")
+    files.install(os, "StateHost.hpp", "StateParts.hpp")
+    files.install(platform + "mesh/", "StateBodies.hpp")
+    files.install(GAME, "StatePoint.hpp")
 
     # dyld must not fold the game module's STL allocators into the host's.
-    edit(
-        "game/CMakeLists.txt",
-        '    "LINKER:-unexported_symbol,__ZdaPv"',
-        '''    "LINKER:-unexported_symbol,__ZdaPv"
+    files.edit("game/CMakeLists.txt", '    "LINKER:-unexported_symbol,__ZdaPv"',
+                '''    "LINKER:-unexported_symbol,__ZdaPv"
     "LINKER:-unexported_symbol,__ZNSt3__1*"
-    "LINKER:-unexported_symbol,__ZNKSt3__1*"''',
-    )
+    "LINKER:-unexported_symbol,__ZNKSt3__1*"''')
     extend(os + "os_internal.h", '#include "StateParts.hpp"\n')
-    edit(os + "reboot.cpp", "    StopGameThreads();", "    StopGameThreads();\n    StateResetSlots();")
+    files.after(os + "reboot.cpp", "    StopGameThreads();", '\n    StateResetSlots();')
     extend(os + "reboot.cpp", '#include "StateHost.hpp"\n')
     extend(
         os + "memory.cpp",
@@ -95,12 +86,10 @@ bool StateWaiters(Waiters& out) {
 """,
     )
     clock = os + "time.cpp"
-    edit(clock, "#include <cerrno>", "#include <atomic>\n#include <cerrno>")
-    edit(clock, "OSTime Now() {", "static std::atomic<OSTime> rewound{0};\nOSTime StateWallTime() {")
-    edit(
-        clock,
-        "void StartAlarms() {",
-        """OSTime Now() { return StateWallTime() - rewound.load(std::memory_order_relaxed); }
+    files.before(clock, "#include <cerrno>", '#include <atomic>\n')
+    files.edit(clock, "OSTime Now() {", "static std::atomic<OSTime> rewound{0};\nOSTime StateWallTime() {")
+    files.edit(clock, "void StartAlarms() {",
+                """OSTime Now() { return StateWallTime() - rewound.load(std::memory_order_relaxed); }
 void StateWakeClock() { WakeClock(); }
 StatePart StateClock() {
     struct Clock { OSAlarm* head; OSTime time; };
@@ -113,9 +102,8 @@ StatePart StateClock() {
     }};
 }
 
-void StartAlarms() {""",
-    )
-    edit(clock, "    g_alarmHead = nullptr;", "    g_alarmHead = nullptr;\n    rewound.store(0);")
+void StartAlarms() {""")
+    files.after(clock, "    g_alarmHead = nullptr;", '\n    rewound.store(0);')
     pad = platform + "pad.cpp"
     extend(
         pad,
@@ -174,58 +162,26 @@ StatePart StateSound() {
 """,
     )
     output = platform + "audio_out.cpp"
-    edit(output, "bool g_enabled = true;", "std::atomic<bool> flushRing{false};\nbool g_enabled = true;")
-    edit(
-        output,
-        "    if (!g_playing && queued >= kPrime) {",
-        """    if (flushRing.exchange(false)) {
+    files.before(output, "bool g_enabled = true;", 'std::atomic<bool> flushRing{false};\n')
+    files.edit(output, "    if (!g_playing && queued >= kPrime) {", """    if (flushRing.exchange(false)) {
         g_read.store(read + queued, std::memory_order_release);
         g_playing = false;
         queued = 0;
     }
-    if (!g_playing && queued >= kPrime) {""",
-    )
+    if (!g_playing && queued >= kPrime) {""")
     extend(output, "namespace frontline::os { void StateFlushOutput() { flushRing.store(true); } }\n")
-    edit(
-        platform + "mesh/mesh_draw.mm",
-        '#include "BodyEvents.hpp"',
-        '#include "BodyEvents.hpp"\n#include "StateBodies.hpp"',
-    )
-    edit(
-        GAME + "Moh2.cpp",
-        "static void GameLoop() {",
-        '#include "StatePoint.hpp"\n\nstatic void GameLoop() {',
-    )
-    edit(
-        GAME + "Moh2.cpp",
-        "            PROFILE_UPDATE();",
-        "            PROFILE_UPDATE();\n            states::point();",
-    )
-    edit(
-        BRIDGE,
-        "void EnhancedMission(bool enabled);",
-        "void EnhancedMission(bool enabled);\nvoid EnhancedQuick(bool load);",
-    )
-    edit(
-        GAME + "Moh2.cpp",
-        "        g_uiGameState |= GAMESTATE_IN_LEVEL;",
-        "        states::begin();\n        g_uiGameState |= GAMESTATE_IN_LEVEL;",
-    )
-    edit(
-        GAME + "Moh2.cpp",
-        "        g_uiGameState &= ~GAMESTATE_IN_LEVEL;",
-        "        FEStateLevel(false);\n        g_uiGameState &= ~GAMESTATE_IN_LEVEL;",
-    )
+    files.after(platform + "mesh/mesh_draw.mm", '#include "BodyEvents.hpp"', '\n#include "StateBodies.hpp"')
+    files.edit(GAME + "Moh2.cpp", "static void GameLoop() {",
+                '#include "StatePoint.hpp"\n\nstatic void GameLoop() {')
+    files.after(GAME + "Moh2.cpp", "            PROFILE_UPDATE();", '\n            states::point();')
+    files.after(BRIDGE, "void EnhancedMission(bool enabled);", '\nvoid EnhancedQuick(bool load);')
+    files.before(GAME + "Moh2.cpp", "        g_uiGameState |= GAMESTATE_IN_LEVEL;",
+                  '        states::begin();\n')
+    files.before(GAME + "Moh2.cpp", "        g_uiGameState &= ~GAMESTATE_IN_LEVEL;",
+                  '        FEStateLevel(false);\n')
     bindings = "apps/macos/Sources/Bindings.swift"
-    edit(
-        bindings,
-        "case .key(let code): keyBits[code, default: 0] |= action.bits",
-        """case .key(let code):
-                    if bindable(code) { keyBits[code, default: 0] |= action.bits }""",
-    )
-    edit(
-        bindings,
-        "code != .leftGUI && code != .rightGUI && code != .deleteOrBackspace",
-        """code != .leftGUI && code != .rightGUI && code != .deleteOrBackspace &&
-            (Profile.classic || (code != .F5 && code != .F8))""",
-    )
+    files.edit(bindings, "case .key(let code): keyBits[code, default: 0] |= action.bits",
+                """case .key(let code):
+                    if bindable(code) { keyBits[code, default: 0] |= action.bits }""")
+    files.after(bindings, "code != .leftGUI && code != .rightGUI && code != .deleteOrBackspace",
+                 ' &&\n            (Profile.classic || (code != .F5 && code != .F8))')

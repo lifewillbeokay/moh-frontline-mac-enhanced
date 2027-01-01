@@ -1,9 +1,10 @@
 """Exercise camera projection and bank voice reuse without a disc or audio device."""
 
-from pathlib import Path
-import subprocess
 import tempfile
 import unittest
+from pathlib import Path
+
+from native import check_cpp
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -111,15 +112,9 @@ int main() {
 
 
 class CameraAudioTests(unittest.TestCase):
-    def test_world_sources(self):
+    def test_world_sources(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "ea/snd").mkdir(parents=True)
             (root / "ea/snd/CameraAudio.hpp").symlink_to(ROOT / "apple/CameraAudio.hpp")
-            binary = root / "check"
-            subprocess.run(
-                ["c++", "-std=c++17", "-I", root, "-I", ROOT / "apple",
-                 "-x", "c++", "-", "-o", binary],
-                input=CHECK, text=True, check=True,
-            )
-            subprocess.run([binary], check=True)
+            check_cpp(CHECK, "-I", root)
