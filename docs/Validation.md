@@ -479,29 +479,45 @@ mouse directions and some action bits. The Mac overlay moves the synthetic
 mouse commands to a separate range so `@FORWARD` reaches the movement path.
 This change affects the replay driver only.
 
-## Arnhem Knights rubble
+## Shooting past rubble
 
-Near the mounted gun in stage 3-3, two simplified collision surfaces
-extend beyond the visible brick and concrete. A bullet can hit both
-the front and back of the invisible lip. Enhanced checks each candidate
-before the game selects the nearest world contact.
+Some simplified collision surfaces extend beyond the visible brick
+and concrete. Enhanced checks 35 small patches in three stages. The
+list in `apple/RubblePatches.hpp` identifies each patch by its US
+revision 0 stage, compartment, collision faces and surface type.
 
-The check applies only to player projectiles in single player. It uses
-the US revision 0 collision face indices for two patches in compartments
-6 and 7. It reads the nearby static triangle strips from the loaded
-compartment, including the masonry beside each patch. The first drawn
-surface must agree with the ground or wall behind the gap within 5 mm,
-with over 25 cm of clearance from the contact. The original test still
-decides what the bullet hits next. An unsupported strip or an uncertain
-result keeps the old contact. There is no change to movement, enemy fire,
-throws, AI sight, spawn triggers or Classic.
+| Stage | Compartments | Patches |
+| --- | --- | ---: |
+| The Golden Lion (2-2) | 12 | 1 |
+| Nijmegen Bridge (3-1) | 1–5 | 15 |
+| Arnhem Knights (3-3) | 4, 6–8 | 19 |
 
-After building, run `python3 scripts/rubble_check.py`. The test requests
-the two compartments on a disposable card. It traces eight paths in
-both collision orders and checks non-player ownership, enemy projectile
-ID and throw ID in both profiles. It advances past shoot-through
-surfaces without running bullet effects. The table gives distances to
-the first blocking surface, measured in metres from the test origin.
+Only a single-player round fired by the player can skip a listed face.
+The test looks across the full patch even if the current physics step
+ends between its faces. The first drawn surface in the loaded compartment
+must match a known solid wall or ground triangle within 5 mm. It must
+also be more than 25 cm past the **last** crossing and within 4.7 m
+of the first. Unsupported geometry or an uncertain result keeps the
+original contact. The game still picks the nearest remaining hit, so
+an intervening object or soldier can stop the shot.
+
+After building, run `python3 scripts/rubble_check.py`. The test loads
+five groups of compartments on disposable cards. It checks 33 additional
+openings, three rejected candidates and a nearby solid shot for each.
+It also checks the original eight paths near the mounted gun and a
+case where the ground clears the front face by 26 cm but the back face
+by only 24.8 cm. Both profiles exercise both collision orders, non-player
+ownership, enemy rounds, throws and the multiplayer flag.
+
+In Enhanced, the test varies the aim, origin and firing direction around
+each of the 72 new paths. These 7,200 paths include the initial shots.
+The comparison uses the same bullet with a non-player owner and checks
+which angles change. Synthetic rounds advance past shoot-through surfaces
+without running effects, applying weapon spread or calling mission scripts.
+
+### Arnhem Knights rubble
+
+Distances to the first blocking surface near the mounted gun, in metres.
 
 | Shot | Classic | Enhanced |
 | --- | ---: | ---: |

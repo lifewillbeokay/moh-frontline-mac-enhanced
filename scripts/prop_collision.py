@@ -7,7 +7,7 @@ def integrate_prop_collision(files: Sources) -> None:
     files.install(GAME, "PropCollision.hpp", "PropCollisionScene.hpp", "Chandelier.hpp", "Rubble.hpp")
     # Keep the pure vertex loop outside save pointer tracking. The game
     # module still owns the query, the loaded data and the collision.
-    files.install(GAME, "RubbleStrip.hpp")
+    files.install(GAME, "RubblePatches.hpp", "RubbleStrip.hpp")
     files[GAME + "RubbleStrip.cpp"] = '#include "RubbleStrip.hpp"\n'
     files.after("game/CMakeLists.txt", "add_library(frontline_game MODULE ${FRONTLINE_GAME_SOURCES})", """
 add_library(rubble_strip OBJECT "${_decomp}/src/game/RubbleStrip.cpp")

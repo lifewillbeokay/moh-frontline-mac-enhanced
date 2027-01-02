@@ -52,9 +52,10 @@ This project is not endorsed by or affiliated with EA or its licensors.
   An enemy running into a wall while trying to start a patrol can turn
   and join the route on foot once the game finds a clear approach.
   This includes the guard beside the train in stage 1-4.
-- **[Arnhem Knights rubble](docs/Validation.md#arnhem-knights-rubble).**
-  Player bullets clear two gaps above broken brick and concrete near
-  the mounted gun. The rubble still blocks shots that strike it.
+- **[Shooting past rubble](docs/Validation.md#shooting-past-rubble).**
+  Player bullets can clear visible gaps at 35 spots across The Golden
+  Lion, Nijmegen Bridge and Arnhem Knights. Shots into solid brick or
+  concrete still stop there.
 - **[Fallen chandelier](docs/Validation.md#fallen-chandelier).**
   In stage 2-3 you can walk up to the wreckage and shoot through the
   openings. The metal frame still blocks movement and gunfire.
