@@ -479,6 +479,46 @@ mouse directions and some action bits. The Mac overlay moves the synthetic
 mouse commands to a separate range so `@FORWARD` reaches the movement path.
 This change affects the replay driver only.
 
+## Arnhem Knights rubble
+
+Near the mounted gun in stage 3-3, two simplified collision surfaces
+extend beyond the visible brick and concrete. A bullet can hit both
+the front and back of the invisible lip. Enhanced checks each candidate
+before the game selects the nearest world contact.
+
+The check applies only to player projectiles in single player. It uses
+the US revision 0 collision face indices for two patches in compartments
+6 and 7. It reads the nearby static triangle strips from the loaded
+compartment, including the masonry beside each patch. The first drawn
+surface must agree with the ground or wall behind the gap within 5 mm,
+with over 25 cm of clearance from the contact. The original test still
+decides what the bullet hits next. An unsupported strip or an uncertain
+result keeps the old contact. There is no change to movement, enemy fire,
+throws, AI sight, spawn triggers or Classic.
+
+After building, run `python3 scripts/rubble_check.py`. The test requests
+the two compartments on a disposable card. It traces eight paths in
+both collision orders and checks non-player ownership, enemy projectile
+ID and throw ID in both profiles. It advances past shoot-through
+surfaces without running bullet effects. The table gives distances to
+the first blocking surface, measured in metres from the test origin.
+
+| Shot | Classic | Enhanced |
+| --- | ---: | ---: |
+| Above brick | 1.567 | 4.359 |
+| Into brick | 1.581 | 1.581 |
+| Adjacent brick | 1.482 | 1.482 |
+| Above concrete | 5.807 | 7.459 |
+| Into concrete | 5.832 | 5.832 |
+| Separate wall | 8.722 | 8.722 |
+| End between the two brick faces | 1.567 | Clear |
+| End just beyond both brick faces | 1.567 | Clear |
+
+For a manual check, fire across the upper edge of the broken brick
+or concrete toward the ground or wall behind it. Lower the aim slightly
+and check that the impact returns to the rubble. Weapon spread still
+applies during play.
+
 ## Fallen chandelier
 
 In stage 2-3, the fallen chandelier has a box around the entire fixture.
