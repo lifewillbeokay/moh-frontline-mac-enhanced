@@ -1,7 +1,7 @@
 // Included in cdbobject.cpp before the nearest line contact is selected.
 #pragma once
 #include "PropCollision.hpp"
-#include <initializer_list>
+#include "RubblePatches.hpp"
 #include "game/ShellMenu.h"
 #include "game/scene.h"
 #include "game/world_object.h"
@@ -33,7 +33,7 @@ inline bool scan(const CPTHeader& mesh, Vec start, Vec dir, Hit& hit) {
         for (int j = 0; j < node.m_numChunks; ++j) {
             const CPTDisplayList* part = node.m_chunks[j].m_list;
             if (!part || part->m_flags || !part->m_positions || !part->m_colors) return false;
-            // Both compartments use byte indices and contiguous position/colour arrays.
+            // Require byte indices and contiguous position/colour arrays.
             unsigned bytes = part->m_colors.addr() - part->m_positions.addr();
             if (bytes % 12 || bytes > 256 * 12) return false;
             const gcVertex* list = part->m_list;
@@ -47,46 +47,54 @@ inline bool scan(const CPTHeader& mesh, Vec start, Vec dir, Hit& hit) {
     return true;
 }
 
-// Only look through a patch if the first drawn surface agrees with a
-// known solid backstop. This check never moves a bullet to that surface.
-inline bool clear(const CCompartment* area, const CDBTri* face, const CLine3& line, Vec point,
-                  int faces, int nodes, std::initializer_list<int> patch, std::initializer_list<int> back) {
-    if (!area || area->m_evict || !area->m_cdb || !area->m_header ||
-        area->m_cdb->m_numTris != faces || area->m_header->m_numNodes != nodes ||
-        !area->m_cdb->m_tris || !area->m_header->m_nodes) return false;
-    const CDBTri* tris = area->m_cdb->m_tris;
-    bool matched = false;
-    for (int i : patch) if (face == tris + i) matched = true;
-    if (!matched) return false;
-
-    // Look back farther than either patch's diameter so both faces
-    // get checked even when a physics step ends inside the rubble.
-    constexpr double behind = 1.3, span = 6;
+// A step can end between the two sides of a patch. Find the entire
+// crossing even then, so both faces use the same clearance and backstop.
+inline bool clear(const CCompartment& area, const Patch& patch, const CLine3& line, double fraction) {
+    const CDBTri* tris = area.m_cdb->m_tris;
+    constexpr double behind = 1.3, span = 6; // Every listed patch is narrower than 1.3 m.
     Vec d = xyz(line.m_dir);
     double length = std::sqrt(d.dot(d));
     if (!(length > 1e-6)) return false;
     auto along = [&](double m) { return Vec{d.x * m, d.y * m, d.z * m}; };
-    Vec start = point - along(behind / length), dir = along(span / length);
-    Hit stop, visible;
-    for (int i : back) {
-        const auto& tri = tris[i];
-        if (tri.m_texSwap != -1 || tri.m_passThru || tri.m_lineSkip) return false;
+    Vec start = xyz(line.m_start) - along(behind / length - fraction);
+    Vec dir = along(span / length);
+    auto crossing = [&](const CDBTri& tri) {
         auto vertex = [&](int j) {
             const auto& v = *tri.m_verts[j];
             return Vec{v.x, v.y, v.z} - start;
         };
-        stop.test(dir, vertex(0), vertex(1), vertex(2));
+        Hit hit;
+        hit.test(dir, vertex(0), vertex(1), vertex(2));
+        return hit.fraction * span;
+    };
+    double first = behind, last = behind;
+    for (auto i : patch.faces) {
+        if (!i) break;
+        double distance = crossing(tris[i]);
+        if (distance > span) continue;
+        if (distance < first) first = distance;
+        if (distance > last) last = distance;
     }
-    return stop.fraction <= 1 && stop.fraction * span > behind + .25 &&
-           scan(*area->m_header, start, dir, visible) &&
-           std::abs(visible.fraction - stop.fraction) * span < .005;
+    start = start - along((behind - first) / length);
+    double stop = span * 2;
+    for (auto i : patch.back) {
+        if (!i) break;
+        const auto& tri = tris[i];
+        if (tri.m_texSwap != -1 || tri.m_passThru || tri.m_lineSkip) return false;
+        double distance = crossing(tri);
+        if (distance < stop) stop = distance;
+    }
+    Hit visible;
+    return stop <= span && stop > behind + (last - first) + .25 &&
+           scan(*area.m_header, start, dir, visible) &&
+           std::abs(visible.fraction * span - stop) < .005;
 }
 
 inline bool gap(const CCollision& hit, const CDBTri* face, const CLine3& line) {
     if (!hit.m_pNode0 || !hit.m_pNode1 || !hit.m_pContacts || !(hit.m_flags & CLSN_FLAG_NEAREST) ||
-        (face->m_surfaceType != 0 && face->m_surfaceType != 3) || face->m_texSwap != -1 ||
-        g_bInMultiplayerMode || g_Shell.Get_currentMission() != 3 || g_Shell.Get_currentStage() != 3 ||
-        !EnhancedMissionEnabled()) return false;
+        face->m_texSwap != -1 || face->m_lineSkip || face->m_passThru || g_bInMultiplayerMode) return false;
+    int stage = g_Shell.Get_currentMission() * 10 + g_Shell.Get_currentStage();
+    if ((stage != 22 && stage != 31 && stage != 33) || !EnhancedMissionEnabled()) return false;
 
     auto* world = g_scene.m_world;
     auto* other = hit.m_pNode0 == world ? hit.m_pNode1 : hit.m_pNode1 == world ? hit.m_pNode0 : nullptr;
@@ -94,14 +102,25 @@ inline bool gap(const CCollision& hit, const CDBTri* face, const CLine3& line) {
     auto* shot = bullet && bullet->m_collisionId == 3 ? bullet->AsProjectile() : nullptr;
     if (!shot || !shot->m_pFiredBy || !shot->m_pFiredBy->AsPlayerObject()) return false;
 
-    // Arnhem Knights, US rev 0. Each list names the CDB faces sharing
-    // the rendered patch's perimeter, followed by the ground or wall.
-    Vec point = xyz(hit.m_pContacts->m_point);
-    if (face->m_surfaceType == 0)
-        return clear(world->GetCompartment(6), face, line, point, 6356, 171,
-                     {2380, 2389, 2394, 2395, 2439}, {3198, 3108, 2934});
-    return clear(world->GetCompartment(7), face, line, point, 5914, 191,
-                 {4201, 4211, 4237, 4241, 4276, 4277, 4294,
-                  4334, 4338, 4339, 4381, 4382, 4462, 4499}, {33});
+    // Only the loaded compartment that owns this face can identify its index.
+    auto& rooms = world->m_compartments;
+    for (auto* p = rooms.begin(); p != rooms.end(); p = p->next) {
+        const auto& area = p->value;
+        if (area.m_evict || !area.m_cdb || !area.m_cdb->m_tris) continue;
+        const CDBTri* tris = area.m_cdb->m_tris;
+        auto index = (uintptr_t(face) - uintptr_t(tris)) / sizeof(CDBTri);
+        if (index >= area.m_cdb->m_numTris || face != tris + index) continue;
+        if (!area.m_header || !area.m_header->m_nodes) return false;
+        for (const Patch& patch : patches) {
+            if (patch.stage != stage || patch.room != area.m_index || patch.surface != face->m_surfaceType ||
+                patch.triangles != area.m_cdb->m_numTris || patch.nodes != area.m_header->m_numNodes) continue;
+            for (auto i : patch.faces) {
+                if (!i || i > index) break;
+                if (i == index) return clear(area, patch, line, hit.m_fraction);
+            }
+        }
+        return false;
+    }
+    return false;
 }
 } // namespace rubble
